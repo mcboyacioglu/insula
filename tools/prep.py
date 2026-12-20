@@ -5,10 +5,10 @@ from shapely import wkb
 from shapely.geometry import LineString, Point, Polygon, MultiPolygon, box, mapping
 from shapely.ops import polygonize, unary_union, substring
 from shapely.strtree import STRtree
-D = sys.argv[1]; OUT = sys.argv[2]
+D = sys.argv[1]; OUT = sys.argv[2]; DIST = sys.argv[3] if len(sys.argv) > 3 else 'Kadıköy'; PFX = sys.argv[4] if len(sys.argv) > 4 else ''
 # --- Kadıköy + mahalleler
-divs = pq.read_table(f'{D}/division_area.parquet').to_pylist()
-kad = [wkb.loads(r['geometry']) for r in divs if r['subtype']=='county' and r['names']['primary']=='Kadıköy'][0]
+divs = pq.read_table(f'{D}/{PFX}division_area.parquet').to_pylist()
+kad = [wkb.loads(r['geometry']) for r in divs if r['subtype']=='county' and r['names']['primary']==DIST][0]
 mah = []
 for r in divs:
     if r['subtype']=='macrohood':
@@ -33,7 +33,7 @@ def elev(lon,lat):
     return max(0.0,float(v))
 # --- roads
 KEEP = {'residential','tertiary','primary','secondary','living_street','unclassified','pedestrian','cycleway','trunk','service'}
-segs = pq.read_table(f'{D}/seg.parquet').to_pylist()
+segs = pq.read_table(f'{D}/{PFX}seg.parquet').to_pylist()
 area = kad.buffer(0.0004)
 names=[]; nidx={}
 def nm(s):
@@ -59,11 +59,12 @@ for r in segs:
         for v in fr['values']: flags.add(v)
     bridge = 'is_bridge' in flags or 'is_tunnel' in flags
     con = sorted(r['connectors'], key=lambda c:c['at'])
-    L = g.length
+    gm = LineString([P(*c) for c in g.coords]); L = gm.length   # 'at' is a fraction of metric length
+    def unP(x, y): return (LON0 + x / KX, LAT0 - y / KY)
     for a,b in zip(con, con[1:]):
         if b['at']-a['at'] < 1e-9: continue
-        sub = substring(g, a['at']*L, b['at']*L)
-        cs = list(sub.coords)
+        sub = substring(gm, a['at']*L, b['at']*L)
+        cs = [unP(*c) for c in sub.coords]
         na = node(a['connector_id'], *cs[0]); nb = node(b['connector_id'], *cs[-1])
         if na==nb and len(cs)<3: continue
         edges.append(dict(a=na,b=nb,cs=cs,cls=CLS[r['class']],name=nm((r['names'] or {}).get('primary')),bridge=bridge,oneway=False))
@@ -95,6 +96,7 @@ for lon,lat in nodelist:
 totlen=0; lines=[]
 for e in edges:
     pts=[P(*c) for c in e['cs']]
+    pts[0]=tuple(nodesOut[e['a']][:2]); pts[-1]=tuple(nodesOut[e['b']][:2])
     ls=LineString(pts); e['len']=ls.length; totlen+=e['len']; lines.append(ls)
     za=nodesOut[e['a']][2]; zb=nodesOut[e['b']][2]
     if e['bridge']: zs=None
@@ -151,19 +153,19 @@ def proj(p, tol):
 land=[wkb.loads(r['geometry']) for r in divs if r['subtype']=='region' and r['class']=='land']
 sea=kad.envelope.buffer(0.06).difference(unary_union(land))
 water=[proj(p,3) for p in polysOf(sea)]
-for r in pq.read_table(f'{D}/water.parquet').to_pylist():
+for r in pq.read_table(f'{D}/{PFX}water.parquet').to_pylist():
     g=wkb.loads(r['geometry']).intersection(clipbox)
     for p in polysOf(g):
         if p.area>1e-7: water.append(proj(p,3))
 parks=[]
-for r in pq.read_table(f'{D}/land_use.parquet').to_pylist():
+for r in pq.read_table(f'{D}/{PFX}land_use.parquet').to_pylist():
     if r['subtype'] not in ('park','recreation','golf','cemetery','grass','green_space') and r['class'] not in ('park','garden','grass','cemetery','pitch','recreation_ground'): continue
     g=wkb.loads(r['geometry']).intersection(clipbox)
     for p in polysOf(g):
         if p.area>2e-8: parks.append(proj(p,2))
 water=[w for w in water if w]; parks=[w for w in parks if w]
 kadP=[proj(p,5) for p in polysOf(kad)]
-out=dict(name='Kadıköy', city='İstanbul', lat0=LAT0, lon0=LON0, kx=KX, ky=KY, totalLen=round(totlen),
+out=dict(name=DIST, city='İstanbul', lat0=LAT0, lon0=LON0, kx=KX, ky=KY, totalLen=round(totlen),
   names=names,
   mahalle=[dict(name=m[0], len=round(mlen[i]), poly=proj(max(polysOf(mahP[i]),key=lambda q:q.area),5) if False else [[v for xy in max(polysOf(mahP[i]),key=lambda q:q.area).simplify(4).exterior.coords for v in (round(xy[0]),round(xy[1]))]]) for i,m in enumerate(mah)],
   outline=kadP,

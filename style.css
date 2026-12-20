@@ -15,7 +15,7 @@ h3{font-size:17px}
 #top{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--bg)}
 .brand{display:flex;align-items:center;gap:8px;color:var(--ink);text-decoration:none;font-weight:700;font-size:20px;letter-spacing:-.01em}
 .brand img{width:30px;height:30px}
-.area{color:var(--mute);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.area{color:var(--mute);font-size:13px;min-height:36px;padding:0 6px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .devs{margin-left:auto;display:flex;gap:6px}
 .pill{display:flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:99px;background:var(--card);border:1px solid var(--line);font-size:13px;font-weight:600;white-space:nowrap}
 .pill .dot{width:8px;height:8px;border-radius:50%;background:#59617a}

@@ -28,7 +28,7 @@ jobs:
       - name: Yayın klasörü
         run: |
           mkdir dist
-          cp -R index.html style.css logo.svg manifest.webmanifest kadikoy.json js dist/
+          cp -R index.html style.css logo.svg manifest.webmanifest *.json js dist/
       - name: Cloudflare Workers'a yükle
         run: npx --yes wrangler@4 deploy
         env:

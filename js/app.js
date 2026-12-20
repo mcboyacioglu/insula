@@ -7,7 +7,8 @@ import { load, save, esc, fmt, km, m2, ymd, download } from './store.js';
 import { vitalisAccount, vitalisLogin, vitalisSync, vitalisDisconnect, ID_PREFIX } from './vitalis.js';
 
 const $ = id => document.getElementById(id);
-const DEF = { name: 'Can', weight: 75, bikeWeight: 9, ftp: 230, maxHr: 185, restHr: 55, difficulty: 50, autoExplore: true, headingUp: true, bias: 1, sport: 'bike', runThreshold: 12, applyIncline: true };
+const DEF = { name: 'Can', weight: 75, bikeWeight: 9, ftp: 230, maxHr: 185, restHr: 55, difficulty: 50, area: 'kadikoy', autoExplore: true, headingUp: true, bias: 1, sport: 'bike', runThreshold: 12, applyIncline: true };
+const AREAS = [{ id: 'kadikoy', name: 'Kadıköy', km: 484 }, { id: 'besiktas', name: 'Beşiktaş', km: 367 }, { id: 'sariyer', name: 'Sarıyer', km: 1196 }];
 const SPORTS = { bike: 'Bisiklet', run: 'Koşu', walk: 'Yürüyüş' };
 const pace = v => v > 0.3 ? (() => { const s = Math.round(1000 / v); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; })() : '—';
 let set = { ...DEF, ...load('settings', {}) };
@@ -22,22 +23,25 @@ $('sheet').addEventListener('click', e => { if (e.target.classList.contains('she
 
 // ---------- boot
 async function boot() {
-  $('homePanel').innerHTML = '<p class="mute">Kadıköy haritası yükleniyor…</p>';
-  const res = await fetch('kadikoy.json');
+  const A = AREAS.find(a => a.id === set.area) || AREAS[0]; set.area = A.id;
+  $('areaName').textContent = A.name + ' · İstanbul ▾';
+  $('homePanel').innerHTML = `<p class="mute">${A.name} haritası yükleniyor…</p>`;
+  const res = await fetch(A.id + '.json');
   let data;
   if (res.body && res.headers) {
     const rd = res.body.getReader(); const parts = []; let got = 0;
-    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; $('homePanel').innerHTML = `<p class="mute">Kadıköy haritası yükleniyor… ${fmt(got / 1e6, 1)} MB</p>`; }
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; $('homePanel').innerHTML = `<p class="mute">${A.name} haritası yükleniyor… ${fmt(got / 1e6, 1)} MB</p>`; }
     data = JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
   } else data = await res.json();
-  G = new Graph(data); cov = new Coverage(G, 'kadikoy');
+  G = new Graph(data); cov = new Coverage(G, A.id);
+  { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const n of G.nodes) { x0 = Math.min(x0, n[0]); y0 = Math.min(y0, n[1]); x1 = Math.max(x1, n[0]); y1 = Math.max(y1, n[1]); } G.box = [x0, y0, x1, y1]; }
   home = new MapView($('homeMap'), G, cov);
   home.overlays.push((ctx, px, t) => { const s = startPoint(); if (s) { const p = G.at(s.edge, s.dir, s.s); drawRider(ctx, px, p, t); } });
-  home.onTap = w => { const n = G.nearestEdge(w.x, w.y, 80); if (!n) return; const e = G.edges[n.edge]; set.start = { edge: n.edge, dir: 1, s: n.s }; persist(); home.dirty = true; toast(`Başlangıç: ${e.name || 'isimsiz sokak'}`); renderHome(); };
+  home.onTap = w => { const n = G.nearestEdge(w.x, w.y, 80); if (!n) return; const e = G.edges[n.edge]; (set.starts ||= {})[set.area] = { edge: n.edge, dir: 1, s: n.s }; persist(); home.dirty = true; toast(`Başlangıç: ${e.name || 'isimsiz sokak'}`); renderHome(); };
   $('zIn').onclick = () => home.zoomAt(1.5, home.cv.clientWidth / 2, home.cv.clientHeight / 2);
   $('zOut').onclick = () => home.zoomAt(1 / 1.5, home.cv.clientWidth / 2, home.cv.clientHeight / 2);
-  $('zFit').onclick = () => home.fitBox(-3700, -3550, 4150, 3100);
-  setTimeout(() => home.fitBox(-3700, -3550, 4150, 3100), 50);
+  $('zFit').onclick = () => home.fitBox(...G.box);
+  setTimeout(() => home.fitBox(...G.box), 50);
   routeMap = new MapView($('routeMap'), G, cov); initRoutes();
   window.addEventListener('hashchange', route); route();
   if (new URLSearchParams(location.search).get('vitalis')) openFromVitalis();
@@ -46,8 +50,8 @@ async function boot() {
 }
 function persist() { save('settings', set); }
 function startPoint() {
-  if (set.start && G.edges[set.start.edge]) return set.start;
-  const ax = (29.0275 - G.d.lon0) * G.d.kx, ay = (G.d.lat0 - 40.9878) * G.d.ky;   // Altıyol
+  const st = (set.starts || {})[set.area]; if (st && G.edges[st.edge]) return st;
+  const ax = set.area === 'kadikoy' ? (29.0275 - G.d.lon0) * G.d.kx : 0, ay = set.area === 'kadikoy' ? (G.d.lat0 - 40.9878) * G.d.ky : 0;   // Altıyol / area centre
   const n = G.nearestEdge(ax, ay, 300); return n ? { edge: n.edge, dir: 1, s: n.s } : { edge: 0, dir: 1, s: 0 };
 }
 
@@ -58,7 +62,7 @@ function route() {
   VIEWS.forEach(x => $('v-' + x).classList.toggle('on', x === v));
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
   ({ harita: renderHome, antrenman: renderWorkouts, plan: renderPlan, rotalar: renderRoutes, profil: renderProfile })[v]();
-  setTimeout(() => { home.resize(); routeMap.resize(); if (v === 'rotalar' && !routeMap.fitted) { routeMap.fitted = true; routeMap.fitBox(-3700, -3550, 4150, 3100); } }, 0);
+  setTimeout(() => { home.resize(); routeMap.resize(); if (v === 'rotalar' && !routeMap.fitted) { routeMap.fitted = true; routeMap.fitBox(...G.box); } }, 0);
 }
 
 // ---------- main loop
@@ -101,6 +105,7 @@ function deviceSheet() {
     const x = b.querySelector('#dX'); if (x) x.onclick = () => { dev.trainer?.disconnect(); dev.hr?.disconnect(); dev.trainer = dev.hr = null; pills(); closeSheet(); };
   });
 }
+$('areaName').onclick = () => sheet(`<h2>Harita</h2><p class="mute">İlerlemen her ilçe için ayrı tutulur.</p>${AREAS.map(a => `<button class="opt ${a.id === set.area ? 'sel' : ''}" data-a="${a.id}"><span class="ic">▦</span><b>${a.name}</b><small>İstanbul · ${fmt(a.km)} km sokak</small></button>`).join('')}`, b => b.onclick = e => { const o = e.target.closest('[data-a]'); if (!o || o.dataset.a === set.area) return closeSheet(); set.area = o.dataset.a; persist(); location.hash = '#harita'; location.reload(); });
 $('btnTrainer').onclick = deviceSheet; $('btnHr').onclick = deviceSheet;
 
 // ---------- home
@@ -111,7 +116,7 @@ function renderHome() {
   const todays = plan.map(planLabel).filter(Boolean);
   const st = startPoint(); const se = G.edges[st.edge];
   $('homePanel').innerHTML = `
-    <small class="mute">Kadıköy’ün keşfedilen sokakları</small>
+    <small class="mute">${esc(G.d.name)} · keşfedilen sokaklar</small>
     <div class="big"><b class="num">%${fmt(pct, 1)}</b><span class="mute num" style="font-size:20px">${km(s.len)} / ${km(G.total)} km</span></div>
     <div class="kpis">
       <div class="kpi"><b>${m2(s.area)}</b><span>ele geçirilen alan</span></div>
@@ -131,7 +136,7 @@ function renderHome() {
 }
 function planLabel(it) {
   if (it.type === 'w') { const w = allWorkouts().find(x => x.id === it.id); return w ? { name: w.name, tss: stress(w.blocks).tss, w } : null; }
-  if (it.type === 'r') { const r = load('routes', []).find(x => x.id === it.id); return r ? { name: r.name, r } : null; }
+  if (it.type === 'r') { const r = areaRoutes().find(x => x.id === it.id); return r ? { name: r.name, r } : null; }
   return { name: 'Serbest sürüş', free: true };
 }
 function startPlanned(it) {
@@ -139,7 +144,7 @@ function startPlanned(it) {
   startRide({ workout: l.w || null, route: l.r || null });
 }
 function startSheet(pre = {}) {
-  const ws = allWorkouts(), rs = load('routes', []);
+  const ws = allWorkouts(), rs = areaRoutes();
   let sel = { w: pre.w ?? null, r: pre.r ?? null };
   const draw = () => sheet(`<h2>Başla</h2>
     <div class="row" style="margin:12px 0">${Object.entries(SPORTS).map(([k, l]) => `<button class="btn ${set.sport === k ? 'pri' : ''}" data-sp="${k}" style="flex:1">${l}</button>`).join('')}</div>
@@ -176,10 +181,19 @@ function startRide({ workout, route }) {
       if (ride.gpx) strokePolyline(ctx, ride.gpx.pts.map(p => [p.x, p.y]), C.route, 4 * px, [10 * px, 6 * px]);
       else if (ride.route?.legs) { const pts = []; ride.route.legs.slice(ride.legI).forEach(l => { const e = G.edges[l.e]; const p = l.dir > 0 ? e.pts : [...e.pts].reverse(); pts.push(...p); }); strokePolyline(ctx, pts, C.route, 5 * px, [10 * px, 6 * px]); }
       strokePolyline(ctx, ride.trail, 'rgba(255,255,255,.35)', 2.5 * px);
-      if (ride.decision && !ride.gpx) {   // preview chosen branch
-        const o = ride.decision.opts.find(x => x.e === ride.decision.choice); const n = G.nodes[ride.decision.n];
-        if (o) { const e = G.edges[o.e]; const p = o.dir > 0 ? e.pts : [...e.pts].reverse(); strokePolyline(ctx, p.slice(0, 12), C.lime || '#c6ff3d', 6 * px); }
-        ctx.fillStyle = 'rgba(198,255,61,.9)'; ctx.beginPath(); ctx.arc(n[0], n[1], 6 * px * (1 + Math.sin(t / 200) * 0.2), 0, 7); ctx.fill();
+      if (ride.decision && !ride.gpx) {   // where you're heading: rest of this street, pass-through streets, then the chosen turn
+        const seg = (ei, dir, from = 0, upto = Infinity) => { const e = G.edges[ei]; const out = []; const step = 4; for (let d = from; d <= Math.min(e.len, upto); d += step) { const p = G.at(ei, dir, d); out.push([p.x, p.y]); } const p = G.at(ei, dir, Math.min(e.len, upto)); out.push([p.x, p.y]); return out; };
+        const pts = seg(ride.e, ride.dir, ride.s);
+        ride.chain.forEach(c => pts.push(...seg(c.e, c.dir)));
+        const o = ride.decision.opts.find(x => x.e === ride.decision.choice);
+        if (o) pts.push(...seg(o.e, o.dir, 0, 45));
+        let L = 0; const cut = [pts[0]]; for (let i = 1; i < pts.length && L < 320; i++) { L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); cut.push(pts[i]); }
+        strokePolyline(ctx, cut, '#38e1ff', 5 * px);
+        if (cut.length > 1) {      // arrowhead
+          const [x1, y1] = cut[cut.length - 1]; let k = cut.length - 2; while (k > 0 && Math.hypot(x1 - cut[k][0], y1 - cut[k][1]) < 6) k--;
+          const a = Math.atan2(y1 - cut[k][1], x1 - cut[k][0]), s = 14 * px;
+          ctx.fillStyle = '#38e1ff'; ctx.beginPath(); ctx.moveTo(x1 + Math.cos(a) * s, y1 + Math.sin(a) * s); ctx.lineTo(x1 + Math.cos(a + 2.4) * s, y1 + Math.sin(a + 2.4) * s); ctx.lineTo(x1 + Math.cos(a - 2.4) * s, y1 + Math.sin(a - 2.4) * s); ctx.closePath(); ctx.fill();
+        }
       }
       drawRider(ctx, px, ride.pos, t);
     });
@@ -239,7 +253,7 @@ function updateRideHud(t) {
   if (r.gpx) { street = r.routeName || 'GPX rotası'; const n = r.gpx.inArea ? G.nearestEdge(r.pos.x, r.pos.y, 30) : null; if (n) { const e = G.edges[n.edge]; mahName = e.m >= 0 ? G.mahalle[e.m].name : ''; } }
   else { street = e.name || 'İsimsiz sokak'; mahName = e.m >= 0 ? G.mahalle[e.m].name : ''; }
   $('rStreet').textContent = street;
-  $('rMah').textContent = (mahName && mi >= 0 ? `${mahName} %${fmt(s.mLen[mi] / G.mahLen[mi] * 100, 1)} · ` : mahName ? mahName + ' · ' : '') + `Kadıköy %${fmt(s.len / G.total * 100, 2)}`;
+  $('rMah').textContent = (mahName && mi >= 0 ? `${mahName} %${fmt(s.mLen[mi] / G.mahLen[mi] * 100, 1)} · ` : mahName ? mahName + ' · ' : '') + `${G.d.name} %${fmt(s.len / G.total * 100, 2)}`;
   const wkg = set.showWkg;
   if (r.sport !== 'bike') {
     setHtml('rLeft', mt('TEMPO', pace(r.v), '/km', `ort ${pace(r.avgV)}`, 'hero') + mt('NABIZ', hr || '—', 'bpm', hr ? `Z${hz}` : '', 'zone', hzC) + mt('ADIM', Math.round(c.cad || 0), 'spm'));
@@ -301,7 +315,7 @@ function endRide() {
   const hl = sm.some(s => s.hr) ? sm.map(s => `${(s.t / T * W).toFixed(1)},${(H - (s.hr - 40) / (set.maxHr - 30) * H).toFixed(1)}`).join(' ') : '';
   const zsum = r.zoneT.reduce((a, b) => a + b, 0) || 1;
   sheet(`<h2>Özet</h2><p class="mute">${esc([r.workoutName, r.routeName].filter(Boolean).join(' · ') || SPORTS[r.sport])} · ${new Date(r.startedAt).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' })}</p>
-    <div class="kpis"><div class="kpi"><b style="color:var(--lime)">${km(r.newLen)} km</b><span>yeni sokak</span></div><div class="kpi"><b style="color:var(--pink)">${r.newBlocks.length}</b><span>ada · ${m2(sum.area)}</span></div><div class="kpi"><b>%${fmt(cov.stats().len / G.total * 100, 2)}</b><span>Kadıköy</span></div></div>
+    <div class="kpis"><div class="kpi"><b style="color:var(--lime)">${km(r.newLen)} km</b><span>yeni sokak</span></div><div class="kpi"><b style="color:var(--pink)">${r.newBlocks.length}</b><span>ada · ${m2(sum.area)}</span></div><div class="kpi"><b>%${fmt(cov.stats().len / G.total * 100, 2)}</b><span>${esc(G.d.name)}</span></div></div>
     <div class="mgrid">${((r.sport !== 'bike' ? [['Süre', fmtDur(r.t), ''], ['Mesafe', km(r.dist), 'km'], ['Ort tempo', pace(r.avgV), '/km'], ['Tırmanış', Math.round(r.climb), 'm'], ['Ort nabız', Math.round(r.avgHr) || '—', 'bpm'], ['Maks nabız', r.maxHr || '—', 'bpm'], ['Ort adım', Math.round(r.avgCad), 'spm'], ['Kalori', Math.round(r.kj / 4.184), 'kcal']] : null) || [['Süre', fmtDur(r.t), ''], ['Mesafe', km(r.dist), 'km'], ['Tırmanış', Math.round(r.climb), 'm'], ['Ort güç', Math.round(r.avgP), 'W'], ['Norm. güç', Math.round(r.NP), 'W'], ['Maks güç', Math.round(r.maxP), 'W'], ['IF', fmt(r.IF, 2), ''], ['TSS', Math.round(r.TSS), ''], ['İş', Math.round(r.kj), 'kJ'], ['Ort nabız', Math.round(r.avgHr) || '—', 'bpm'], ['Maks nabız', r.maxHr || '—', 'bpm'], ['Ort kadans', Math.round(r.avgCad), 'rpm'], ['Ort hız', fmt(r.avgV * 3.6, 1), 'km/s'], ['Maks hız', fmt(r.maxV * 3.6, 1), 'km/s'], ['En iyi 1 dk', Math.round(r.best[60] || 0), 'W'], ['En iyi 5 dk', Math.round(r.best[300] || 0), 'W']]).map(([l, v, u]) => mt(l, v, u)).join('')}</div>
     ${r.sport === 'bike' ? '' : '<!--'}<div class="sec"><h3>Güç ve nabız</h3><small class="mute"><span style="color:var(--lime)">güç</span> · <span style="color:#ff3d5a">nabız</span></small></div>
     <svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="0" x2="${W}" y1="${H - set.ftp / maxP * H}" y2="${H - set.ftp / maxP * H}" stroke="#ffd23f" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/><polyline points="${pl}" fill="none" stroke="#c6ff3d" stroke-width="1.5" vector-effect="non-scaling-stroke"/>${hl ? `<polyline points="${hl}" fill="none" stroke="#ff3d5a" stroke-width="1.5" vector-effect="non-scaling-stroke"/>` : ''}</svg>
@@ -311,7 +325,7 @@ function endRide() {
     <p class="mute" style="font-size:12px">TCX dosyasını Strava, Garmin Connect ya da TrainingPeaks’e yükleyebilirsin.</p>`, b => {
     b.querySelector('#eSave').onclick = () => {
       const h = load('history', []); h.unshift(sum); save('history', h.slice(0, 200)); cov.save();
-      if (!r.gpx) { set.start = { edge: r.e, dir: r.dir, s: r.s }; persist(); }
+      if (!r.gpx) { (set.starts ||= {})[set.area] = { edge: r.e, dir: r.dir, s: r.s }; persist(); }
       try { r.lock?.release(); } catch (e) {}
       ride = null; $('ride').hidden = true; $('rMore').hidden = true; closeSheet(); document.exitFullscreen?.().catch(() => {}); home.rebuildCoverage(); routeMap.rebuildCoverage(); route(); toast('Kaydedildi');
     };
@@ -321,6 +335,8 @@ function endRide() {
 }
 
 // ---------- workouts
+const areaRoutes = () => load('routes', []).filter(r => (r.area || 'kadikoy') === set.area || (r.type === 'gpx' && !r.gpx.inArea));
+const saveRoutes = list => { const other = load('routes', []).filter(r => !list.some(x => x.id === r.id) && !areaRoutes().some(x => x.id === r.id)); save('routes', [...list, ...other]); };
 const allWorkouts = () => [...load('workouts', []), ...LIBRARY];
 function renderWorkouts() {
   const ws = allWorkouts();
@@ -457,7 +473,7 @@ function dayEditor(k) {
   });
 }
 function planPicker(day, item) {
-  const ws = allWorkouts(), rs = load('routes', []);
+  const ws = allWorkouts(), rs = areaRoutes();
   if (item && !day) {   // choose day
     const days = Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return d; });
     sheet(`<h2>Hangi gün?</h2><div class="grid2" style="margin-top:12px">${days.map(d => `<button class="btn" data-d="${ymd(d)}">${d.toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short' })}</button>`).join('')}</div>`, b => {
@@ -515,7 +531,7 @@ function routeStats(legs) {
 }
 function profSvg(prof, w = 300, h = 50) { if (prof.length < 2) return ''; const L = prof[prof.length - 1][0] || 1, zs = prof.map(p => p[1]), lo = Math.min(...zs), hi = Math.max(lo + 10, ...zs); return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="prof"><path d="M0 ${h} ${prof.map(p => `L${(p[0] / L * w).toFixed(1)} ${(h - (p[1] - lo) / (hi - lo) * (h - 6)).toFixed(1)}`).join(' ')} L${w} ${h}Z" fill="#38e1ff55" stroke="#38e1ff" vector-effect="non-scaling-stroke"/></svg>`; }
 function renderRoutes() {
-  const rs = load('routes', []); const P = $('routePanel');
+  const rs = areaRoutes(); const P = $('routePanel');
   if (rb) {
     const s = routeStats(rb.legs);
     $('routeHint').textContent = rb.nodes.length ? 'Sonraki noktaya dokun. Rota sokaklara oturur.' : 'Başlangıç noktasına dokun';
@@ -530,7 +546,7 @@ function renderRoutes() {
     $('rbUndo').onclick = () => { if (rb.nodes.length) { rb.nodes.pop(); const c = rb.cuts.pop() || 0; rb.legs.splice(rb.legs.length - c, c); renderRoutes(); } };
     $('rbClear').onclick = () => { rb.nodes = []; rb.legs = []; rb.cuts = []; renderRoutes(); };
     $('rbLoop').onclick = () => { if (rb.nodes.length > 1) { const leg = G.route(rb.nodes[rb.nodes.length - 1], rb.nodes[0], rb.fresh ? (e => cov.ridden[e.i] ? e.len * 1.8 : e.len) : null); if (leg) { rb.legs.push(...leg); rb.cuts.push(leg.length); rb.nodes.push(rb.nodes[0]); renderRoutes(); } } };
-    $('rbSave').onclick = () => { const s2 = routeStats(rb.legs); const r = { id: 'rt' + Date.now(), name: rb.name || 'Rotam', type: 'graph', legs: rb.legs, len: s2.len, climb: s2.climb, prof: s2.prof.filter((_, i) => i % 3 === 0) }; save('routes', [r, ...rs]); rb = null; routePreview = r; renderRoutes(); toast('Rota kaydedildi'); };
+    $('rbSave').onclick = () => { const s2 = routeStats(rb.legs); const r = { id: 'rt' + Date.now(), name: rb.name || 'Rotam', type: 'graph', legs: rb.legs, len: s2.len, climb: s2.climb, prof: s2.prof.filter((_, i) => i % 3 === 0) }; r.area = set.area; saveRoutes([r, ...rs]); rb = null; routePreview = r; renderRoutes(); toast('Rota kaydedildi'); };
     $('rbCancel').onclick = () => { rb = null; renderRoutes(); };
     return;
   }
@@ -541,13 +557,13 @@ function renderRoutes() {
     <div class="hist">${rs.length ? rs.map(r => `<div class="card" data-id="${esc(r.id)}"><div class="row" style="justify-content:space-between"><h3>${esc(r.name)}</h3><span class="tag">${r.type === 'gpx' ? (r.gpx.inArea ? 'GPX · Kadıköy' : 'GPX') : 'Kadıköy'}</span></div>${profSvg(r.prof || [])}<div class="meta"><span><b>${km(r.len)}</b> km</span><span><b>${Math.round(r.climb || 0)}</b> m tırmanış</span>${r.type === 'graph' ? `<span><b>%${Math.round(routeStats(r.legs).fresh / r.len * 100)}</b> yeni</span>` : ''}</div><div class="row"><button class="btn pri sm" data-go="${esc(r.id)}">Sür</button><button class="btn sm" data-show="${esc(r.id)}">Göster</button><button class="btn sm" data-plan="${esc(r.id)}">Planla</button><button class="btn sm" data-del="${esc(r.id)}">Sil</button></div></div>`).join('') : '<p class="mute">Henüz rota yok.</p>'}</div>`;
   $('rNew').onclick = () => { rb = { nodes: [], legs: [], cuts: [], fresh: true, name: 'Yeni rota' }; routePreview = null; renderRoutes(); };
   $('rGen').onclick = genSheet;
-  $('gpxIn').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const r = parseGpx(await f.text(), f.name); save('routes', [r, ...rs]); routePreview = r; if (r.gpx.inArea) fitPts(r.gpx.pts); renderRoutes(); toast(`${r.name}: ${km(r.len)} km`); } catch (err) { toast(err.message, 3500); } };
+  $('gpxIn').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const r = parseGpx(await f.text(), f.name); r.area = set.area; saveRoutes([r, ...rs]); routePreview = r; if (r.gpx.inArea) fitPts(r.gpx.pts); renderRoutes(); toast(`${r.name}: ${km(r.len)} km`); } catch (err) { toast(err.message, 3500); } };
   P.onclick = e => {
     const b = e.target.closest('button'); if (!b) return; const r = rs.find(x => x.id === (b.dataset.go || b.dataset.show || b.dataset.del || b.dataset.plan)); if (!r) return;
     if (b.dataset.go) startRide({ workout: null, route: r });
     else if (b.dataset.show) { routePreview = r; if (r.type === 'gpx') fitPts(r.gpx.pts); else { const pts = r.legs.flatMap(l => G.edges[l.e].pts); fitPts(pts.map(p => ({ x: p[0], y: p[1] }))); } }
     else if (b.dataset.plan) planPicker(null, { type: 'r', id: r.id });
-    else if (b.dataset.del) { save('routes', rs.filter(x => x.id !== r.id)); if (routePreview?.id === r.id) routePreview = null; renderRoutes(); }
+    else if (b.dataset.del) { saveRoutes(rs.filter(x => x.id !== r.id)); if (routePreview?.id === r.id) routePreview = null; renderRoutes(); }
   };
 }
 function fitPts(pts) { const xs = pts.map(p => p.x), ys = pts.map(p => p.y); routeMap.fitBox(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)); }
@@ -559,7 +575,7 @@ function genSheet() {
       const target = (+b.querySelector('#gKm').value || 15) * 1000; const st = startPoint(); const n0 = G.edges[st.edge].a;
       const legs = explore(n0, target); const s = routeStats(legs);
       const r = { id: 'rt' + Date.now(), name: `Keşif ${km(s.len)} km`, type: 'graph', legs, len: s.len, climb: s.climb, prof: s.prof.filter((_, i) => i % 3 === 0) };
-      save('routes', [r, ...load('routes', [])]); routePreview = r; closeSheet(); renderRoutes(); fitPts(legs.flatMap(l => G.edges[l.e].pts).map(p => ({ x: p[0], y: p[1] }))); toast(`%${Math.round(s.fresh / s.len * 100)} yeni sokak`);
+      r.area = set.area; saveRoutes([r, ...areaRoutes()]); routePreview = r; closeSheet(); renderRoutes(); fitPts(legs.flatMap(l => G.edges[l.e].pts).map(p => ({ x: p[0], y: p[1] }))); toast(`%${Math.round(s.fresh / s.len * 100)} yeni sokak`);
     };
   });
 }
@@ -580,7 +596,7 @@ function parseGpx(text, fname) {
   if (nodes.length < 2) throw new Error('GPX içinde nokta bulunamadı');
   const raw = nodes.map(n => ({ lat: +n.getAttribute('lat'), lon: +n.getAttribute('lon'), ele: parseFloat(n.getElementsByTagName('ele')[0]?.textContent) }));
   const d = G.d; let proj = { lat0: d.lat0, lon0: d.lon0, kx: d.kx, ky: d.ky };
-  const inside = raw.filter(p => { const X = (p.lon - d.lon0) * d.kx, Y = (d.lat0 - p.lat) * d.ky; return X > -4000 && X < 4300 && Y > -3700 && Y < 3300; }).length / raw.length;
+  const inside = raw.filter(p => { const X = (p.lon - d.lon0) * d.kx, Y = (d.lat0 - p.lat) * d.ky; return X > G.box[0] - 300 && X < G.box[2] + 300 && Y > G.box[1] - 300 && Y < G.box[3] + 300; }).length / raw.length;
   const inArea = inside > 0.6;
   if (!inArea) { const lat0 = raw[0].lat, lon0 = raw[0].lon; proj = { lat0, lon0, kx: 111320 * Math.cos(lat0 * Math.PI / 180), ky: 110540 }; }
   let pts = raw.map(p => ({ x: (p.lon - proj.lon0) * proj.kx, y: (proj.lat0 - p.lat) * proj.ky, z: p.ele }));
@@ -608,14 +624,14 @@ function renderProfile() {
     <div class="sec"><h3>Son sürüşler</h3></div>
     <div class="hist">${hist.length ? hist.slice(0, 30).map(h => `<div class="h"><span><b>${esc(SPORTS[h.sport || 'bike'])}${h.workout || h.route ? ' · ' + esc(h.workout || h.route) : ''}</b><br><span class="mute">${new Date(h.at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })} · ${fmtDur(h.t)} · ${h.sport && h.sport !== 'bike' ? pace(h.avgV) + ' /km' : Math.round(h.avgP) + ' W ort · ' + Math.round(h.TSS) + ' TSS'}</span></span><span class="num" style="text-align:right;font-size:18px">${km(h.dist)} km<br><small style="color:var(--lime)">+${km(h.newLen)} yeni</small></span></div>`).join('') : '<p class="mute">Henüz sürüş yok.</p>'}</div>
     <div class="sec"><h3>Veri</h3></div>
-    <div class="row"><button class="btn" id="pReset">Kadıköy ilerlememi sıfırla</button><button class="btn" id="pDemo">Örnek ilerleme yükle</button></div></div>`;
+    <div class="row"><button class="btn" id="pReset">${esc(G.d.name)} ilerlememi sıfırla</button><button class="btn" id="pDemo">Örnek ilerleme yükle</button></div></div>`;
   $('v-profil').querySelectorAll('input[data-k]').forEach(i => i.onchange = e => { set[e.target.dataset.k] = +e.target.value || DEF[e.target.dataset.k]; persist(); });
   $('pAuto').onchange = e => { set.autoExplore = e.target.checked; persist(); };
   $('pReset').onclick = () => { sheet('<h2>Sıfırlansın mı?</h2><p class="mute">Gezilen sokaklar ve ele geçirilen adalar silinir. Sürüş geçmişin kalır.</p><div class="row"><button class="btn pink" id="yes">Sıfırla</button><button class="btn" id="no">Vazgeç</button></div>', b => { b.querySelector('#yes').onclick = () => { cov.reset(); home.rebuildCoverage(); routeMap.rebuildCoverage(); closeSheet(); toast('Sıfırlandı'); }; b.querySelector('#no').onclick = closeSheet; }); };
-  $('pDemo').onclick = () => { demoProgress(); home.rebuildCoverage(); routeMap.rebuildCoverage(); toast('Moda ve Caferağa çevresine örnek ilerleme eklendi'); };
+  $('pDemo').onclick = () => { demoProgress(); home.rebuildCoverage(); routeMap.rebuildCoverage(); toast('Örnek ilerleme eklendi'); };
 }
 function demoProgress() {    // simulate a few rides around Moda so the map isn't empty on first look
-  const mx = (29.026 - G.d.lon0) * G.d.kx, my = (G.d.lat0 - 40.984) * G.d.ky;
+  const mx = set.area === 'kadikoy' ? (29.026 - G.d.lon0) * G.d.kx : 0, my = set.area === 'kadikoy' ? (G.d.lat0 - 40.984) * G.d.ky : 0;
   G.edges.forEach(e => { const p = e.pts[0]; if (Math.hypot(p[0] - mx, p[1] - my) < 650) cov.markEdge(e.i); });
   cov.save();
 }
