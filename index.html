@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Insula</title>
+<meta name="claude:search" content="Insula, akıllı trainer ile şehrin sokaklarını sanal olarak gezip yapı adalarını ele geçirdiğin bir indoor bisiklet oyunu prototipi. Koyu bir harita üzerinde kavşaklarda yön seçilir, gezilen sokaklar yeşil, ele geçirilen adalar pembe boyanır. Zwift benzeri güç, nabız, kadans metrikleri, interval antrenmanları, antrenman planı ve rota çizimi içerir.">
+<meta name="theme-color" content="#0b0f1c">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <a class="brand" href="#harita"><img src="logo.svg" alt=""><span>Insula</span></a>
+    <span class="area" id="areaName">Kadıköy · İstanbul</span>
+    <div class="devs">
+      <button class="pill" id="btnTrainer"><i class="dot"></i><span>Cihaz</span></button>
+      <button class="pill" id="btnHr"><i class="dot"></i><span>Nabız</span></button>
+    </div>
+  </header>
+  <main id="views">
+    <section id="v-harita" class="view">
+      <div class="mapwrap"><canvas id="homeMap"></canvas>
+        <div class="maptools"><button id="zIn" aria-label="Yakınlaş">+</button><button id="zOut" aria-label="Uzaklaş">−</button><button id="zFit" aria-label="Tümünü göster">⤢</button></div>
+        <div class="hint" id="startHint">Başlangıç noktası seçmek için haritaya dokun</div>
+      </div>
+      <aside class="panel" id="homePanel"></aside>
+    </section>
+    <section id="v-antrenman" class="view page"></section>
+    <section id="v-plan" class="view page"></section>
+    <section id="v-rotalar" class="view"><div class="mapwrap"><canvas id="routeMap"></canvas><div class="hint" id="routeHint"></div></div><aside class="panel" id="routePanel"></aside></section>
+    <section id="v-profil" class="view page"></section>
+  </main>
+  <nav id="nav">
+    <a href="#harita" data-v="harita"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14"/></svg>Harita</a>
+    <a href="#antrenman" data-v="antrenman"><svg viewBox="0 0 24 24"><path d="M3 20V12h4v8m3 0V6h4v14m3 0v-10h4v10"/></svg>Antrenman</a>
+    <a href="#plan" data-v="plan"><svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v5m8-5v5"/></svg>Plan</a>
+    <a href="#rotalar" data-v="rotalar"><svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 1 0 0-.01M18 5a2 2 0 1 0 0-.01M6 17V9a3 3 0 0 1 3-3h3m0 12h3a3 3 0 0 0 3-3V7"/></svg>Rotalar</a>
+    <a href="#profil" data-v="profil"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-8 9a8 8 0 0 1 16 0"/></svg>Profil</a>
+  </nav>
+</div>
+
+<div id="ride" hidden>
+  <canvas id="rideMap"></canvas>
+  <div class="r-top">
+    <button class="ghost" id="rExit" aria-label="Sürüşü bitir">✕</button>
+    <div class="r-where"><b id="rStreet">—</b><span id="rMah"></span></div>
+    <div class="r-clock"><b id="rTime">0:00</b><span id="rDist">0,00 km</span></div>
+  </div>
+  <div class="r-left" id="rLeft"></div>
+  <div class="r-right" id="rRight"></div>
+  <div class="r-turn" id="rTurn"></div>
+  <div class="r-toast" id="rToast"></div>
+  <div class="r-bottom">
+    <div class="r-wo" id="rWo"></div>
+    <div class="r-ctl" id="rCtl"></div>
+  </div>
+  <div class="r-more" id="rMore" hidden></div>
+</div>
+
+<div id="sheet" hidden><div class="sheet-bg"></div><div class="sheet-card" role="dialog" aria-modal="true"><button class="sheet-x" aria-label="Kapat">✕</button><div id="sheetBody"></div></div></div>
+<div id="toast"></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
