@@ -1,0 +1,36 @@
+# main'e gelen her değişiklikte uygulamayı Cloudflare Workers'a yükler: https://insula.bycgl.com
+# Gerekli repo secret'ları (Vitalis'tekilerle aynı değerler): CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
+name: Deploy insula
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'tools/**']
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Secret kontrolü
+        env:
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$T" ] || [ -z "$A" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN ve CLOUDFLARE_ACCOUNT_ID repo secret'ları eksik (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+      - name: Yayın klasörü
+        run: |
+          mkdir dist
+          cp -R index.html style.css logo.svg manifest.webmanifest kadikoy.json js dist/
+      - name: Cloudflare Workers'a yükle
+        run: npx --yes wrangler@4 deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

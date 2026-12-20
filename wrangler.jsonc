@@ -1,0 +1,7 @@
+// Insula: sadece statik dosyalar (sunucu kodu yok). Adres: https://insula.bycgl.com
+{
+  "name": "insula",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" },
+  "routes": [{ "pattern": "insula.bycgl.com", "custom_domain": true }]
+}
