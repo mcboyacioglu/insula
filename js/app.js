@@ -4,6 +4,7 @@ import { Ride, toTcx } from './ride.js';
 import { Trainer, HeartRate, bleSupport } from './ble.js';
 import { LIBRARY, steps, duration, stress, profileSvg, parseZwo, toZwo, fmtDur, zoneColor, ZONES, targetAt } from './workouts.js';
 import { load, save, esc, fmt, km, m2, ymd, download } from './store.js';
+import { vitalisAccount, vitalisLogin, vitalisSync, vitalisDisconnect, ID_PREFIX } from './vitalis.js';
 
 const $ = id => document.getElementById(id);
 const DEF = { name: 'Can', weight: 75, bikeWeight: 9, ftp: 230, maxHr: 185, restHr: 55, difficulty: 50, autoExplore: true, headingUp: true, bias: 1, sport: 'bike', runThreshold: 12, applyIncline: true };
@@ -39,6 +40,8 @@ async function boot() {
   setTimeout(() => home.fitBox(-3700, -3550, 4150, 3100), 50);
   routeMap = new MapView($('routeMap'), G, cov); initRoutes();
   window.addEventListener('hashchange', route); route();
+  if (new URLSearchParams(location.search).get('vitalis')) openFromVitalis();
+  else if (vitalisAccount()?.refresh) vitalisRun(true);
   requestAnimationFrame(loop);
 }
 function persist() { save('settings', set); }
@@ -322,10 +325,12 @@ const allWorkouts = () => [...load('workouts', []), ...LIBRARY];
 function renderWorkouts() {
   const ws = allWorkouts();
   const card = w => { const s = stress(w.blocks); return `<div class="card"><span class="tag">${esc(w.cat)}</span><h3>${esc(w.name)}</h3>${profileSvg(w.blocks)}<div class="meta"><span><b>${fmtDur(s.T)}</b> süre</span><span><b>${Math.round(s.tss)}</b> TSS</span><span><b>${fmt(s.IF, 2)}</b> IF</span></div><p class="mute" style="margin:0;font-size:13px">${esc(w.desc)}</p><div class="row"><button class="btn pri sm" data-go="${esc(w.id)}">Başla</button><button class="btn sm" data-plan="${esc(w.id)}">Planla</button><button class="btn sm" data-edit="${esc(w.id)}">${w.builtin ? 'Kopyala' : 'Düzenle'}</button>${w.builtin ? '' : `<button class="btn sm" data-zwo="${esc(w.id)}">.zwo</button>`}</div></div>`; };
+  const own = load('workouts', []), vit = own.filter(w => String(w.id).startsWith(ID_PREFIX)), mine = own.filter(w => !String(w.id).startsWith(ID_PREFIX));
   const v = $('v-antrenman');
-  v.innerHTML = `<div><div class="sec" style="margin-top:0"><h2>Antrenmanlar</h2><div class="row"><label class="btn sm">.zwo içe aktar<input type="file" id="zwoIn" accept=".zwo,.xml" hidden></label><button class="btn pri sm" id="wNew">Yeni antrenman</button></div></div>
+  v.innerHTML = `<div><div class="sec" style="margin-top:0"><h2>Antrenmanlar</h2><div class="row"><button class="btn sm" id="wVit">${vitalisAccount()?.refresh ? 'Vitalis ↻' : 'Vitalis’e bağlan'}</button><label class="btn sm">.zwo içe aktar<input type="file" id="zwoIn" accept=".zwo,.xml" hidden></label><button class="btn pri sm" id="wNew">Yeni antrenman</button></div></div>
     <p class="mute" style="margin-top:0">FTP’n ${set.ftp} W. Hedefler FTP yüzdesiyle tanımlı; sürüşte trainer ERG modunda tutar. Zwift’in .zwo dosyalarını içe aktarabilirsin.</p>
-    ${load('workouts', []).length ? `<div class="sec"><h3>Benim antrenmanlarım</h3></div><div class="cards">${load('workouts', []).map(card).join('')}</div>` : ''}
+    ${vit.length ? `<div class="sec"><h3>Vitalis antrenörü</h3><small class="mute">${vitalisAccount()?.lastSync ? 'eşitlendi ' + new Date(vitalisAccount().lastSync).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</small></div><div class="cards">${vit.map(card).join('')}</div>` : ''}
+    ${mine.length ? `<div class="sec"><h3>Benim antrenmanlarım</h3></div><div class="cards">${mine.map(card).join('')}</div>` : ''}
     <div class="sec"><h3>Kütüphane</h3></div><div class="cards">${LIBRARY.map(card).join('')}</div></div>`;
   v.onclick = e => {
     const b = e.target.closest('button'); if (!b) return; const id = b.dataset.go || b.dataset.plan || b.dataset.edit || b.dataset.zwo; const w = ws.find(x => x.id === id);
@@ -335,8 +340,44 @@ function renderWorkouts() {
     else if (b.dataset.zwo) { if (!download(w.name.replace(/\W+/g, '_') + '.zwo', toZwo(w), 'application/xml')) navigator.clipboard?.writeText(toZwo(w)).then(() => toast('ZWO panoya kopyalandı')); }
   };
   $('wNew').onclick = () => builder({ id: 'u' + Date.now(), name: 'Yeni antrenman', cat: 'Benim', desc: '', blocks: [{ t: 'ramp', d: 600, p0: 0.45, p1: 0.72 }, { t: 'int', n: 4, on: 300, off: 180, pOn: 1.0, pOff: 0.5 }, { t: 'ramp', d: 420, p0: 0.65, p1: 0.4 }] });
+  $('wVit').onclick = () => vitalisSheet();
   $('zwoIn').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const w = parseZwo(await f.text()); const u = load('workouts', []); u.unshift(w); save('workouts', u); toast(`${w.name} eklendi`); renderWorkouts(); } catch (err) { toast(err.message, 3500); } };
 }
+// ---------- Vitalis
+async function vitalisRun(quiet) {
+  try { const r = await vitalisSync(ymd(new Date()), set.ftp); if (r.ftp && r.ftp !== set.ftp) { set.ftp = r.ftp; persist(); } if (!quiet) toast(r.count ? `Vitalis’ten ${r.count} bisiklet seansı alındı` : 'Vitalis’te önümüzdeki günler için bisiklet seansı yok', 3000); return true; }
+  catch (e) { if (!quiet) toast(e.message, 3500); return false; }
+  finally { refreshView(); }
+}
+function refreshView() { const v = location.hash.slice(1); if (v === 'antrenman') renderWorkouts(); else if (v === 'plan') renderPlan(); else if (!v || v === 'harita') renderHome(); }
+function vitalisSheet(after) {
+  const a = vitalisAccount();
+  if (a?.refresh) return sheet(`<h2>Vitalis</h2><p class="mute"><b style="color:var(--ink)">${esc(a.email)}</b> hesabına bağlı. Antrenörün planladığı bisiklet seansları antrenmanlara ve plana gelir; uygulama her açılışta eşitler.${a.lastSync ? ` Son eşitleme: ${new Date(a.lastSync).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' })}, ${a.count} seans.` : ''}</p>
+    <p class="note">Hedefler FTP yüzdesiyle gelir. Nabız bölgesiyle tanımlı seanslar yaklaşık güce çevrilir. FTP Vitalis’teki son eşik değerinden alınır.</p>
+    <div class="row" style="margin-top:14px"><button class="btn pri" id="vSync" style="flex:1">Şimdi eşitle</button><button class="btn" id="vOut">Bağlantıyı kes</button></div>`, b => {
+      b.querySelector('#vSync').onclick = async e => { e.target.disabled = true; e.target.textContent = 'Eşitleniyor…'; await vitalisRun(); closeSheet(); };
+      b.querySelector('#vOut').onclick = async () => { await vitalisDisconnect(); closeSheet(); refreshView(); toast('Vitalis bağlantısı kesildi'); };
+    });
+  sheet(`<h2>Vitalis’e bağlan</h2><p class="mute">Vitalis hesabınla giriş yap; antrenörün planladığı bisiklet seansları Insula’ya gelsin. Şifren saklanmaz, yalnız oturum açık tutulur.</p>
+    <form id="vForm" class="vform"><label>E-posta<input type="email" id="vMail" autocomplete="username" required value="${esc(a?.email || '')}"></label><label>Şifre<input type="password" id="vPw" autocomplete="current-password" required></label>
+    <button class="btn pri wide" id="vGo">Giriş yap ve eşitle</button></form>`, b => {
+    b.querySelector('#vForm').onsubmit = async e => {
+      e.preventDefault(); const go = b.querySelector('#vGo'); go.disabled = true; go.textContent = 'Bağlanıyor…';
+      try { await vitalisLogin(b.querySelector('#vMail').value, b.querySelector('#vPw').value); }
+      catch (err) { toast(err.message, 3500); go.disabled = false; go.textContent = 'Giriş yap ve eşitle'; return; }
+      await vitalisRun(); closeSheet(); after?.();
+    };
+  });
+}
+// Vitalis'teki "Insula'da aç": ?vitalis=<seans id>
+async function openFromVitalis() {
+  const id = new URLSearchParams(location.search).get('vitalis'); if (!id) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  const open = () => { const w = allWorkouts().find(x => x.id === ID_PREFIX + id); if (!w) return toast('Bu seans Vitalis’te bulunamadı (geçmiş ya da yapılmış olabilir)', 3500); set.sport = 'bike'; persist(); startSheet({ w: w.id }); };
+  if (!vitalisAccount()?.refresh) return vitalisSheet(open);
+  if (await vitalisRun(true)) open(); else vitalisSheet(open);
+}
+
 function builder(w) {
   const pct = p => Math.round(p * 100);
   const blk = (b, i) => {
