@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Insula 3D · Zekeriyaköy</title>
+<meta name="claude:search" content="A 3D street cycling simulator of the Zekeriyaköy neighbourhood in Istanbul. The rider sets power with an on-screen slider, brakes, and picks a direction at each junction. Real street layout, terrain, building footprints and vegetation, a minimap and a ride data strip. Similar in spirit to Zwift.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0b0f1c">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="gl" aria-label="Zekeriyaköy sokaklarında bisiklet sürüşü"></canvas>
+
+<div id="hud" hidden>
+  <div id="stats">
+    <div class="big"><b id="mV">0</b><span>km/s</span></div>
+    <div><b id="mP">0</b><span>watt</span></div>
+    <div><b id="mG">0</b><span>eğim %</span></div>
+    <div><b id="mC">0</b><span>kadans</span></div>
+    <div><b id="mD">0,00</b><span>km</span></div>
+    <div><b id="mU">0</b><span>tırmanış m</span></div>
+    <div><b id="mT">0:00</b><span>süre</span></div>
+  </div>
+  <button id="mini" aria-label="Haritayı aç"><canvas id="miniC"></canvas></button>
+  <div id="tools">
+    <button id="bCam" title="Kamera (C)">Kamera</button>
+    <button id="bTurn" title="Geri dön (U)">Geri dön</button>
+    <button id="bSnd" title="Ses (M)" aria-pressed="true">Ses</button>
+  </div>
+  <div id="dock">
+    <div id="street"></div>
+    <div id="turns">
+      <button data-t="L"><svg viewBox="0 0 24 24"><path d="M10 5 4 11l6 6M4 11h9a6 6 0 0 1 6 6v2"/></svg><span></span></button>
+      <button data-t="S"><svg viewBox="0 0 24 24"><path d="m6 10 6-6 6 6M12 4v16"/></svg><span></span></button>
+      <button data-t="R"><svg viewBox="0 0 24 24"><path d="m14 5 6 6-6 6M20 11h-9a6 6 0 0 0-6 6v2"/></svg><span></span></button>
+    </div>
+    <div id="drive">
+      <button id="bBrake">Fren</button>
+      <label id="pow"><span>Pedal gücü <b id="powV">150 W</b></span><input id="pIn" type="range" min="0" max="400" step="5" value="150" aria-label="Pedal gücü"></label>
+    </div>
+  </div>
+</div>
+
+<div id="map" hidden>
+  <canvas id="mapC" aria-label="Zekeriyaköy sokak haritası"></canvas>
+  <div id="mapTop"><b>Nereden başlayalım?</b><button id="mapX">Kapat</button></div>
+  <div id="mapBar"><div><b id="mapN">Bir sokağa dokun</b><small id="mapS">İki parmakla ya da tekerlekle yakınlaş</small></div><button id="mapGo" class="go" disabled>Buradan başla</button></div>
+</div>
+
+<div id="start">
+  <div class="in">
+    <h1>Zekeriyaköy</h1>
+    <p>Gerçek sokaklar, gerçek eğimler. Gücü sen ver, kavşakta yönü sen seç.</p>
+    <div id="spots" hidden></div>
+    <div id="load"><i></i><span>Hazırlanıyor</span></div>
+    <small>Harita © OpenStreetMap katkıcıları, Overture Maps, Microsoft. Yükseklik: Copernicus DEM. Bitki örtüsü: Copernicus Sentinel-2, 2026.</small>
+  </div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
