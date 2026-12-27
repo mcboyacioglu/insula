@@ -5,7 +5,7 @@ const lerp = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
 export class PhotoRide {
   static async load() { const r = await fetch('photos/photos.json'); if (!r.ok) throw new Error('fotoğraf listesi ' + r.status); return new PhotoRide(await r.json()); }
   constructor(d) {
-    this.d = d; this.n = d.p.length; this.len = d.p.at(-1)[2]; this.img = new Map(); this.s = 0; this.i = 0;
+    this.d = d; this.n = d.p.length; this.len = d.p.at(-1)[2]; this.img = new Map(); this.strips = new Map(); this.s = 0; this.i = 0;
     const none = new THREE.DataTexture(new Uint8Array([120, 130, 140, 255]), 1, 1); none.needsUpdate = true; this.none = none;
     const S = this.scene = new THREE.Scene(), U = this.u = { a: { value: none }, b: { value: none }, c: { value: none }, inv: { value: new THREE.Matrix3() }, st: { value: new THREE.Vector4() }, yw: { value: new THREE.Vector3() }, eye: { value: new THREE.Vector2() }, cam: { value: new THREE.Vector4(d.f, d.w / d.h, d.cx, d.cy) }, ok: { value: new THREE.Vector3() } };
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: U, vertexShader: 'varying vec2 vN; void main(){ vN = position.xy; gl_Position = vec4(position.xy, 1., 1.); }', fragmentShader: `uniform sampler2D a, b, c; uniform mat3 inv; uniform vec4 st, cam; uniform vec3 yw, ok; uniform vec2 eye; varying vec2 vN;
@@ -20,9 +20,13 @@ export class PhotoRide {
     S.add(new THREE.HemisphereLight(0xcfe0f5, 0x55534e, .9)); const L = this.light = new THREE.DirectionalLight(0xffe6c2, 2.3); L.castShadow = true; L.shadow.mapSize.setScalar(1024); Object.assign(L.shadow.camera, { left: -2.5, right: 2.5, top: 2.5, bottom: -2.5, near: 1, far: 30 }); L.shadow.normalBias = .02; S.add(L, L.target);
     this.floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: .55 })); this.floor.receiveShadow = true; S.add(this.floor);
   }
+  strip(j) {                      // fotoğraflar altışarlı dikey şerit halinde iner
+    let p = this.strips.get(j); if (!p) { this.strips.set(j, p = new Promise((ok, no) => { const m = new Image(); m.onload = () => ok(m); m.onerror = () => { this.strips.delete(j); no(new Error('şerit ' + j)); }; m.src = `photos/s${String(j).padStart(2, '0')}.webp`; })); for (const k of this.strips.keys()) if (Math.abs(k - j) > 2) this.strips.delete(k); }
+    return p;
+  }
   tex(i) { const e = this.img.get(i); return e?.t || null; }
   need(i, ahead) {                // yakın fotoğrafları indir, geride kalanları bırak
-    for (let k = Math.max(0, i - 1); k <= Math.min(this.n - 1, i + ahead); k++) if (!this.img.has(k)) { const e = { t: null }; this.img.set(k, e); e.p = new Promise(ok => { const m = new Image(); m.onload = () => { if (this.img.get(k) !== e) return ok(); const t = new THREE.Texture(m); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.needsUpdate = true; e.t = t; ok(); }; m.onerror = () => { this.img.delete(k); ok(); }; m.src = `photos/${String(k).padStart(3, '0')}.webp`; }); }
+    for (let k = Math.max(0, i - 1); k <= Math.min(this.n - 1, i + ahead); k++) if (!this.img.has(k)) { const e = { t: null }; this.img.set(k, e); e.p = this.strip(Math.floor(k / this.d.n)).then(b => { if (this.img.get(k) !== e) return; const c = document.createElement('canvas'); c.width = this.d.w; c.height = this.d.h; c.getContext('2d').drawImage(b, 0, -(k % this.d.n) * this.d.h); const t = new THREE.Texture(c); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.needsUpdate = true; e.t = t; }).catch(() => { this.img.delete(k); }); }
     for (const [k, e] of this.img) if (k < i - 3 || k > i + ahead + 3) { e.t?.dispose(); this.img.delete(k); }
     return Promise.all([i, i + 1].map(k => this.img.get(k)?.p));
   }
