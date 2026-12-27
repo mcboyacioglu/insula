@@ -3,23 +3,28 @@ import { Graph, Mover, wrap } from './graph.js';
 import { World } from './world.js';
 import { Rider } from './rider.js';
 import { setAniso } from './textures.js';
+import { loadAssets } from './assets.js';
+import { Post } from './post.js';
+import { CARS, carMaterials } from './car.js';
 
 const $ = id => document.getElementById(id), fmt = (v, d = 0) => v.toFixed(d).replace('.', ','), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const nice = p => new Promise(r => setTimeout(() => r(p()), 0));
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('insula3d.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('insula3d.' + k, JSON.stringify(v)); } catch { /* gizli sekme */ } } };
 const bar = (f, t) => { $('load').firstElementChild.style.setProperty('--p', Math.round(f * 100) + '%'); $('load').lastElementChild.textContent = t; };
 const image = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(src)); i.src = src; });
-async function loadData() {
+async function loadData(on) {
   const r = await fetch('data/zekeriyakoy.json'); if (!r.ok) throw new Error('harita verisi ' + r.status);
-  const rd = r.body.getReader(), parts = []; let n = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; bar(Math.min(.55, n / 8e6 * .55), `Harita iniyor, ${fmt(n / 1e6, 1)} MB`); }
+  const rd = r.body.getReader(), parts = []; let n = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; on(Math.min(1, n / 6.7e6)); }
   return JSON.parse(await new Blob(parts).text());
 }
 
-const canvas = $('gl'), renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .62; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; setAniso(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+const canvas = $('gl'), renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; setAniso(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, .25, 12000);
-const lite = matchMedia('(pointer: coarse)').matches; let ratio = Math.min(devicePixelRatio, lite ? 1.4 : 1.6); renderer.shadowMap.autoUpdate = false;
-function size() { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 1 ? 72 : 60; camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * (innerHeight < 520 ? .17 : camera.aspect < 1 ? .05 : .09), innerWidth, innerHeight); if (!$('map').hidden) drawMap(); }
+// kalite: telefonda hafif, bilgisayarda yüksek; başlangıç ekranından değiştirilir
+const phone = matchMedia('(pointer: coarse)').matches, q0 = new URLSearchParams(location.search).get('q') || store.get('quality', null), lite = q0 ? q0 === 'lite' : phone; let ratio = Math.min(devicePixelRatio, phone ? 1.4 : 1.6); renderer.shadowMap.autoUpdate = false;
+const post = new Post(renderer, scene, camera, !lite);
+function size() { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.size(innerWidth, innerHeight, ratio); post.first = undefined; camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 1 ? 72 : 60; camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * (innerHeight < 520 ? .17 : camera.aspect < 1 ? .05 : .09), innerWidth, innerHeight); if (!$('map').hidden) drawMap(); }
 
 let D, G, W, me, rider, traffic = [], mode = 'intro', view = store.get('view', 0);
 const S = { v: 0, dist: 0, climb: 0, t: 0, grade: 0, power: 150, shown: 0, cad: 0, brake: false, y: 0, lean: 0 };
@@ -57,8 +62,8 @@ function placeCamera(dt, t) {
 
 // ------------------------------------------------------------------ trafik
 function makeTraffic() {
-  const { g, cm, dm, CC } = W.carParts;
-  for (let i = 0; i < 9; i++) { const o = new THREE.Group(), m = cm.clone(); m.color.copy(CC[(i * 3 + 1) % CC.length]); for (const [q, r] of [[g.paint, m], [g.dark, dm]]) { const k = new THREE.Mesh(q, r); k.castShadow = true; o.add(k); } o.rotation.order = 'YXZ'; scene.add(o); traffic.push({ o, v: 0, m: null }); }
+  const g = W.carG;
+  for (let i = 0; i < 9; i++) { const o = new THREE.Group(), cm = carMaterials(); cm.body.color.copy(CARS[(i * 3 + 1) % CARS.length]); for (const [q, r] of [[g.body, cm.body], [g.wheel, W.carM.wheel]]) { const k = new THREE.Mesh(q, r); k.castShadow = k.receiveShadow = true; o.add(k); } o.rotation.order = 'YXZ'; scene.add(o); traffic.push({ o, v: 0, m: null }); }
 }
 function spawn(c, first) {
   for (let i = 0; i < 25; i++) { const E = G.edges[Math.random() * G.edges.length | 0]; if (E.cls > 4 || E.len < 20 || E.rb) continue; const q = G.at(E.i, 1, E.len / 2), d = Math.hypot(q[0] - me.p.x, q[1] - me.p.z); if (d < (first ? 60 : 130) || d > 330) continue; c.m = new Mover(G, E.i, Math.random() < .5 ? 1 : -1, E.len / 2, { random: true }); c.v = 7; c.top = E.cls <= 3 ? 11 : 7.5; return; }
@@ -151,21 +156,22 @@ export function step(dt) {
   else { const a = clock * .035 + 2.2, p = me.p, y = S.y; camera.position.set(p.x + Math.cos(a) * 120, y + 52, p.z + Math.sin(a) * 120); camera.lookAt(p.x, y + 8, p.z); W.update(p.x, y, p.z, clock); }
 }
 let frame = 0;
-export const render = () => { if (frame++ % 2 === 0 || !lite) renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); };
+export const render = dt => { if (frame++ % 2 === 0 || !lite) renderer.shadowMap.needsUpdate = true; post.render(dt); };
 function loop(t) {
-  requestAnimationFrame(loop); const raw = last ? (t - last) / 1000 : .016; last = t; step(Math.min(.06, raw)); if ($('map').hidden) render();
+  requestAnimationFrame(loop); const raw = last ? (t - last) / 1000 : .016; last = t; step(Math.min(.06, raw)); if ($('map').hidden) render(raw);
   if (raw < .5) { slow = raw > .03 ? slow + 1 : Math.max(0, slow - 2); fast = raw < .0175 ? fast + 1 : 0; if (slow > 45 && ratio > .75) { ratio = Math.max(.75, ratio - .2); slow = 0; size(); } }   // telefon zorlanırsa çözünürlüğü düşür
 }
 
 (async () => {
   try {
-    const [d, ground, far] = await Promise.all([loadData(), image('data/ground.jpg'), image('data/far.jpg'), document.fonts?.load('700 40px Inter').catch(() => {})]); D = d; G = new Graph(d); W = new World(d, { ground, far }, renderer, scene, lite); size();
-    const st = W.steps(); for (let i = 0; i < st.length; i++) { bar(.58 + .4 * i / st.length, st[i][0] + ' kuruluyor'); await nice(st[i][1]); }
+    let fa = 0, fm = 0; const show = () => bar(.62 * (fa * .55 + fm * .45), 'Harita ve malzemeler iniyor'), md = loadData(f => { fm = f; show(); }), ma = loadAssets(Math.min(8, renderer.capabilities.getMaxAnisotropy()), f => { fa = f; show(); });
+    const [d, T, ground, far, light] = await Promise.all([md, ma, image('data/ground.jpg'), image('data/far.jpg'), image('data/light.jpg'), document.fonts?.load('700 40px Inter').catch(() => {})]); D = d; G = new Graph(d); W = new World(d, { ground, far, light }, T, renderer, scene, lite); size();
+    const st = W.steps(); for (let i = 0; i < st.length; i++) { bar(.62 + .36 * i / st.length, st[i][0] + ' kuruluyor'); const t0 = performance.now(); await nice(st[i][1]); (window.__t ||= []).push(st[i][0] + ' ' + (performance.now() - t0 | 0)); }
     const at = (name, x, z) => { const n = G.nearest(x, z, 900, E => E.name === name); return n && { ...n, name }; }, ll = (lo, la) => [(lo - d.lon0) * d.kx, (d.lat0 - la) * d.ky];
     const spots = [['Çarşı, 1. Cadde', at('1. Cadde', ...ll(29.0235, 41.2062))], ['Hercai Menekşe Sokağı', at('Hercai Menekşe Sokağı', ...ll(29.0213, 41.2097))], ['4. Cadde', at('4. Cadde', ...ll(29.0207, 41.2078))], ['Zekeriyaköy Caddesi', at('Zekeriyaköy Caddesi', ...ll(29.0287, 41.1968))]].filter(s => s[1]);
     const s0 = spots[0][1]; me = new Mover(G, s0.e, 1, s0.s); S.y = W.hz(me.p.x, me.p.z); rider = new Rider(); scene.add(rider.group); rider.group.position.set(me.p.x, S.y, me.p.z); makeTraffic(); baseMap();
     spots.forEach(([n, s], i) => { const b = document.createElement('button'); b.textContent = n; if (!i) b.className = 'go'; b.onclick = () => startAt(s.e, s.s); $('spots').append(b); }); const b = document.createElement('button'); b.textContent = 'Haritadan seç'; b.onclick = openMap; $('spots').append(b); $('load').hidden = true; $('spots').hidden = false;
-    window.insula = { G, W, get me() { return me; }, S, step, render, startAt, setView, setPower, camera, renderer, scene, traffic };
+    window.insula = { G, W, get me() { return me; }, S, step, render, startAt, setView, setPower, camera, renderer, scene, traffic, post };
     if (!window.__still) requestAnimationFrame(loop);
   } catch (e) { console.error(e); bar(0, 'Açılamadı: ' + e.message + '. Sayfayı yenile.'); }
 })();

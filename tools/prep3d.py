@@ -4,12 +4,15 @@ Kullanım: python3 tools/prep3d.py <ham veri klasörü> 3d/data
 Ham veri: tools/ov.py ile seg/bld/lu/lc/land/inf/pl.parquet, Copernicus DEM (cop.tif),
 Terrarium karoları (tiles/14_x_y.png, sadece uzak arazi) ve Sentinel-2 kırpıntısı (s2.npz, tools/s2crop.py).
 
+Ek gerçek veri: gba.parquet (GlobalBuildingAtlas bina yükseklikleri), chm_v2.npz (Meta/WRI 1 m ağaç yüksekliği),
+ndvi_w.npy (kış uydu görüntüsü, herdem yeşil ayrımı).
+
 Koordinatlar: x doğu, z güney, metre; dosyada santimetre tamsayı.
 """
 import sys, json, math, collections, glob, os, random
 import numpy as np, pyarrow.parquet as pq, rasterio, shapely, mapbox_earcut as earcut
 from PIL import Image
-from scipy.ndimage import gaussian_filter, map_coordinates
+from scipy.ndimage import gaussian_filter, map_coordinates, maximum_filter, shift
 from scipy.spatial import cKDTree
 import shapely.affinity
 from shapely import wkb
@@ -109,11 +112,16 @@ serv = unary_union([surf(('service',)), parking]).intersection(AREA).difference(
 path = surf(('footway', 'path', 'track', 'steps', 'cycleway', 'pedestrian')).intersection(AREA).difference(unary_union([road, serv]))
 bld = [(r, g) for r, g0 in rows('bld') for g in polys(g0.buffer(0))]
 bldU = unary_union([g for r, g in bld])
-walkFull = unary_union([l.buffer(w / 2 + (2.4 if c in ('primary', 'secondary', 'tertiary') else 1.5), quad_segs=5) for c in MAIN for l, w, *_ in raw[c]])
-walk = walkFull.intersection(AREA).difference(unary_union([road.buffer(.01), serv, path])).buffer(-.25).buffer(.25)
+dual = surf(('primary', 'secondary'))
+gap = [q for q in polys(dual.buffer(5.5).buffer(-5.5).difference(surf(MAIN).buffer(.05)).buffer(-.35).buffer(.35)) if q.area > 45 and q.length > 30]      # karşı yönlerin arası
+med = unary_union([*gap, *[h for p in polys(road) for h in (Polygon(r) for r in p.interiors) if 12 < h.area < 9000 and h.area / h.length < 5.5]]).intersection(AREA)
+road = road.difference(med)
+walkFull = unary_union([l.buffer(w / 2 + (2.6 if c in ('primary', 'secondary', 'tertiary') else 1.5), quad_segs=5) for c in MAIN for l, w, *_ in raw[c]])
+walk = walkFull.intersection(AREA).difference(unary_union([road.buffer(.01), serv, path, med])).buffer(-.25).buffer(.25)
 walk = unary_union([p for p in polys(walk) if p.area > 3]).simplify(.08)
+med = med.difference(unary_union([serv, path])).buffer(-.05)
 paved = unary_union([road, serv, path, walk])
-print('asfalt m²', round(road.area), 'kaldırım', round(walk.area))
+print('refüj', len(polys(med)), round(med.area)); print('asfalt m²', round(road.area), 'kaldırım', round(walk.area))
 
 # araziyi yolların altında düzle: yakın yol ekseninin kotuna çek
 pts = np.array([p for c in list(MAIN) + ['service'] for l, *_ in raw[c] for p in (l.interpolate(t).coords[0] for t in np.arange(0, l.length + 3, 4))])
@@ -227,7 +235,12 @@ def roof_mesh(p):
         if nx.is_empty: break
         cur = nx
     return [V, I]
-kept = []
+gb = pq.read_table(f'{D}/gba.parquet').to_pylist()
+gbg = [shapely.transform(wkb.loads(q['geometry']), lambda c: np.c_[(c[:, 0] - LON0) * KX, (LAT0 - c[:, 1]) * KY]) for q in gb]; gbt = STRtree(gbg)
+def realh(p):
+    c = [(p.intersection(gbg[i]).area, gb[i]['height']) for i in gbt.query(p, predicate='intersects')]; a = sum(x for x, h in c if h and h > 0)
+    return sum(x * h for x, h in c if h and h > 0) / a if a > .3 * p.area else None
+kept = []; HB = []
 for r, g in bld:
     if not AREA.contains(g): continue
     if r['class'] == 'mosque': mosque = [*cm(g.centroid.coords), round(math.sqrt(g.area), 1), *cm(g.minimum_rotated_rectangle.exterior.coords)[:4]]; kept.append(g); continue
@@ -239,16 +252,19 @@ for r, g in bld:
         shop = r['class'] == 'commercial' or comm.intersects(p.centroid)
         school = r['subtype'] == 'education'
         fl = 1 if p.area < 45 else 3 if school else (2 if p.area < 900 else 1) if shop else 3 if p.area > 420 else rnd.choice((2, 2, 2, 3))
+        rh = realh(p); fl0 = fl
+        if rh and p.area >= 45: fl = max(1 if shop else 2 if p.area > 70 else 1, min(5, round((rh + .9) / (3.5 if shop else 3.05))))
         flat = school or shop and p.area > 330 or short > 24 or p.area < 30
         rect = fill > .84
         shape = Polygon(cs) if rect else p
         sg = [n for n, q in places if p.distance(q) < 9][:5] if shop else []
         ln = mains.geometries[mains.nearest(p.centroid)]; q = ln.interpolate(ln.project(p.centroid)).coords[0]
         b = dict(p=cm(np.asarray(shapely.geometry.polygon.orient(shape, 1).exterior.coords)[:-1]), f=fl, k=1 if shop else 2 if school else 3 if p.area < 45 else 0, r=0 if flat else 1 if rect else 2, d=cm([q]))
+        HB.append((shape, fl * 3.1 + (0 if flat else 1.6)))
         if b['r'] == 2: b['m'] = roof_mesh(p)
         if sg: b['s'] = sg
         B.append(b); kept.append(shape)
-print('bina', len(B), collections.Counter((b['k'], b['r']) for b in B), 'tabela', sum(len(b.get('s', [])) for b in B), 'cami', mosque)
+print('kat', collections.Counter(b['f'] for b in B)); print('bina', len(B), collections.Counter((b['k'], b['r']) for b in B), 'tabela', sum(len(b.get('s', [])) for b in B), 'cami', mosque)
 bU = unary_union(kept); bT = STRtree(kept)
 
 # ---------------------------------------------------------------- bahçe duvarları, çitler
@@ -267,43 +283,45 @@ for p in polys(front):
 print('duvar', len(walls), 'km', round(sum(np.hypot(*np.diff(np.array(w[2:]).reshape(-1, 2) / 100, axis=0).T).sum() for w in walls) / 1000, 1))
 
 # ---------------------------------------------------------------- ağaçlar (Sentinel-2 bitki örtüsüne göre)
-s2 = np.load(f'{D}/s2.npz'); ndvi, inv = s2['ndvi'], rasterio.Affine(*s2['tr'])
+s2 = np.load(f'{D}/s2.npz'); ndvi, ndviW, inv = s2['ndvi'], np.load(f'{D}/ndvi_w.npy'), rasterio.Affine(*s2['tr'])
 from rasterio.warp import transform as wtr
-def veg(x, z):
+def veg(x, z, im=None):
     X_, Y_ = wtr('EPSG:4326', str(s2['crs']), list(LON0 + np.asarray(x) / KX), list(LAT0 - np.asarray(z) / KY))
-    c, r = ~inv * (np.array(X_), np.array(Y_)); return map_coordinates(ndvi, [r - .5, c - .5], order=1, mode='nearest')
-block = unary_union([paved.buffer(.7), bU.buffer(1.6), front.buffer(.4), pol(lambda r: r['class'] in ('pitch', 'construction', 'playground')).buffer(1), parking])
-shapely.prepare(block); shapely.prepare(forest); shapely.prepare(resid)
-trees = []
-def scatter(step, seed):
-    g = np.random.default_rng(seed); a = np.arange(-HALF + 6, HALF - 6, step); x, z = np.meshgrid(a, a); x = x.ravel() + g.uniform(-.45, .45, x.size) * step; z = z.ravel() + g.uniform(-.45, .45, z.size) * step
-    return x, z, veg(x, z), g.random(x.size), shapely.points(x, z)
-x, z, v, u, pp = scatter(7.5, 1)
-near = tree.query(np.c_[x, z])[0]; inF = shapely.contains(forest, pp); isB = shapely.intersects(block, pp)
-nb = cKDTree(np.array([k.centroid.coords[0] for k in kept])).query(np.c_[x, z])[0]
-wild = inF | ((v > .74) & (nb > 32))
-pr = np.where(wild, .92, np.clip((v - .30) * 1.25, .03, .6))
-for k in np.nonzero(~isB & (u < pr))[0]:
-    if wild[k]: ty, s = (rnd.choice((0, 0, 0, 1)), rnd.uniform(.85, 1.35))
-    else: ty, s = rnd.choice(((0, .75), (0, .6), (1, .7), (2, .9), (2, .75), (3, 1), (3, .8), (0, .9))); s *= rnd.uniform(.8, 1.2)
-    trees.append((x[k], z[k], ty, s))
+    c, r = ~inv * (np.array(X_), np.array(Y_)); return map_coordinates(ndvi if im is None else im, [r - .5, c - .5], order=1, mode='nearest')
+S1 = 2 * HALF; a1 = np.arange(S1) + .5 - HALF; X1, Z1 = np.meshgrid(a1, a1)                # 1 m ızgara
+chm = np.load(f'{D}/chm_v2.npz'); ct = rasterio.Affine(*chm['tr'])
+cx, cy = ~ct * ((LON0 + X1 / KX) * 111319.4908, np.log(np.tan(np.pi / 4 + np.radians(LAT0 - Z1 / KY) / 2)) * 6378137)
+can = map_coordinates(chm['a'], [cy - .5, cx - .5], order=1, mode='constant').astype('float32')
+from rasterio.features import rasterize
+ras = lambda g, v=1: rasterize([(q, v) for q in polys(g)], out_shape=(S1, S1), transform=rasterio.Affine(1, 0, -HALF, 0, 1, -HALF), dtype='float32') if not g.is_empty else np.zeros((S1, S1), 'float32')
+bh = rasterize([(g, h) for g, h in HB], out_shape=(S1, S1), transform=rasterio.Affine(1, 0, -HALF, 0, 1, -HALF), dtype='float32')
+no = np.maximum(ras(bU.buffer(.8)), np.maximum(ras(road.buffer(.5)), ras(serv))) > 0
+sm = gaussian_filter(can, .9)
+trees = []; taken = []
+for lo, hi, win in ((11, 99, 11), (6, 11, 7), (2.4, 6, 5), (.9, 2.4, 5)):
+    f = np.hypot(*np.mgrid[-(win // 2):win // 2 + 1, -(win // 2):win // 2 + 1]) <= win / 2 + .2
+    pk = (sm == maximum_filter(sm, footprint=f)) & (sm >= lo) & (sm < hi) & ~no
+    jz, ix = np.nonzero(pk)
+    for x, z, h, w_ in zip(X1[jz, ix], Z1[jz, ix], can[jz, ix], veg(X1[jz, ix], Z1[jz, ix], ndviW)):
+        h = max(float(h), float(lo)); u = rnd.random()
+        if lo < 1: k = 4
+        elif h > 11: k = 2 if w_ > .62 and u < .5 or u < .06 else (0 if u < .62 else 1)
+        else: k = 3 if u < .13 and h > 3.5 else 2 if u < (.42 if w_ > .5 else .2) else (0 if u < .6 else 1)
+        if k == 4 and (abs(x) > HALF - 5 or u < .35): continue
+        trees.append((x + rnd.uniform(-.4, .4), z + rnd.uniform(-.4, .4), k, h / 10))
 walkOuter = unary_union([walkFull, road])
-for e in edges:                                                              # cadde ağaçları
-    if e['cls'] > 4: continue
-    l = LineString(e['cs']); step = 11 if e['cls'] <= 3 else 19
-    for side in (1, -1):
-        for s in np.arange(9 + rnd.random() * 6, l.length - 9, step):
-            if rnd.random() < .35: continue
-            a, b = np.array(l.interpolate(s).coords[0]), np.array(l.interpolate(s + .5).coords[0]); t_ = (b - a) / .5
-            pt = a + side * np.array([-t_[1], t_[0]]) * (e['w'] / 2 + (1.9 if e['cls'] <= 3 else 1.1))
-            g = Point(pt)
-            if road.distance(g) < .5 or serv.distance(g) < 1.2 or path.distance(g) < .6 or bU.distance(g) < 2: continue
-            trees.append((*pt, 0, rnd.uniform(.5, .78)))
+print('refüj çalısı için', round(med.area))
+for p in polys(med):                                                        # refüjde çalılar (fotoğraflardaki gibi)
+    x0, z0, x1, z1 = p.bounds
+    for _ in range(int(p.area / 16)):
+        q = Point(rnd.uniform(x0, x1), rnd.uniform(z0, z1))
+        if p.buffer(-.7).contains(q): trees.append((q.x, q.y, 4, rnd.uniform(.07, .16)))
 trees.sort(key=lambda t_: (int(t_[1] // 60), int(t_[0] // 60)))
 print('ağaç', len(trees), collections.Counter(t_[2] for t_ in trees))
 
 # ---------------------------------------------------------------- park etmiş arabalar, direkler, sokak tabelaları
-cars, lamps, signs = [], [], []
+cars, lamps, signs, boll = [], [], [], []
+medP = med; shapely.prepare(medP)
 for e in edges:
     l = LineString(e['cs'])
     at = lambda s: (np.array(l.interpolate(s).coords[0]), (np.array(l.interpolate(s + .5).coords[0]) - np.array(l.interpolate(s).coords[0])) / .5)
@@ -315,9 +333,21 @@ for e in edges:
                 if rnd.random() < .5 and serv.distance(Point(pt)) > 3.5 and bU.distance(Point(pt)) > 2 and all(np.hypot(c[0] - pt[0], c[1] - pt[1]) > 6 for c in cars[-60:]):
                     cars.append((*pt, math.atan2(t_[0], t_[1]) + (math.pi if side < 0 else 0), rnd.randrange(1000)))
                 s += rnd.choice((6.5, 14, 22, 34))
+    if e['cls'] <= 2 or e['cls'] == 3 and e['w'] >= 7:                       # kaldırım babaları
+        for side in (1, -1):
+            for s in np.arange(1.5, l.length - 1, 2.3):
+                a, t_ = at(s); pt = a + side * np.array([-t_[1], t_[0]]) * (e['w'] / 2 + .38); g = Point(pt)
+                if road.distance(g) > .2 and walk.contains(g): boll.append((*pt, math.atan2(t_[0], t_[1]), 0))
     if e['cls'] <= 4:
         for s in np.arange(16, l.length - 6, 34):
             a, t_ = at(s); n_ = np.array([-t_[1], t_[0]]); pt = a + n_ * (e['w'] / 2 + .55)
+            if e['one'] and e['cls'] <= 2:                                   # bölünmüş yol: refüjde çift kollu direk
+                pt = a - n_ * (e['w'] / 2 + 1)
+                near_ = [q for q in polys(med) if q.distance(Point(pt)) < 2.5]
+                if near_ and all(np.hypot(c[0] - pt[0], c[1] - pt[1]) > 24 for c in lamps): 
+                    q = Point(pt); m_ = near_[0].buffer(-.5)
+                    if not m_.is_empty: q = shapely.ops.nearest_points(m_, q)[0]; lamps.append((q.x, q.y, math.atan2(n_[0], n_[1]), 2))
+                continue
             if road.distance(Point(pt)) > .25: lamps.append((*pt, math.atan2(-n_[0], -n_[1]), 1 if e['cls'] <= 3 else 0))
 sn = []
 for n in nd:
@@ -334,7 +364,7 @@ for n in nd:
             pt = a + side * np.array([-t_[1], t_[0]]) * (e['w'] / 2 + .8)
             if road.distance(Point(pt)) > .3 and all(np.hypot(*(pt - o)) > 7 for o in sn):
                 sn.append(pt); signs.append((*pt, math.atan2(-t_[0], -t_[1]), e['name'])); break
-print('araba', len(cars), 'direk', len(lamps), 'tabela', len(signs))
+print('baba', len(boll)); print('araba', len(cars), 'direk', len(lamps), 'tabela', len(signs))
 
 # ---------------------------------------------------------------- uzak arazi ve zemin renkleri
 tiles = {}
@@ -357,12 +387,27 @@ def paint(half, size, name, blur):
     Image.fromarray(np.clip(im, 0, 255).astype('uint8')).save(f'{OUT}/{name}', quality=88)
 paint(HALF, 512, 'ground.jpg', .8); paint(FAR, 512, 'far.jpg', .6)
 
+# pişmiş güneş gölgesi (R), gökyüzü açıklığı (G) ve zemin türü (B: ağaç altı)
+SUN = np.array([-.848, .53]); EL = math.tan(math.radians(37.8))
+gr = hz(X1, Z1).astype('float32'); top = gr + np.maximum(bh, can * .85)
+sh = np.zeros_like(gr)
+for k, el in enumerate((EL * .93, EL, EL * 1.07)):
+    m = np.zeros_like(gr)
+    for t in np.r_[1.2:16:1.2, 17:46:2.2]: m = np.maximum(m, np.clip((shift(top, (-SUN[1] * t, -SUN[0] * t), order=1, mode='nearest') - gr - t * el) * 1.6, 0, 1))
+    sh += m / 3
+av = np.zeros_like(gr)
+for k in range(12):
+    a_ = k / 12 * 2 * math.pi; m = np.zeros_like(gr)
+    for t in (1.5, 3, 5, 8, 12, 18): m = np.maximum(m, (shift(top, (-math.sin(a_) * t, -math.cos(a_) * t), order=1, mode='nearest') - gr) / t)
+    av += (1 - np.sin(np.arctan(np.clip(m, 0, None)))) / 12
+under = np.clip((gaussian_filter(can, 2) - 2.5) / 3, 0, 1)
+L_ = np.stack([1 - gaussian_filter(sh, .6), gaussian_filter(av, .7), under], -1); Image.fromarray((np.clip(L_, 0, 1) * 255).astype('uint8')).save(f'{OUT}/light.jpg', quality=84)
 KIND = {'garden': 1, 'pitch': 2, 'park': 3, 'grass': 3, 'playground': 4, 'construction': 5, 'cemetery': 3, 'parking': 6, 'recreation_ground': 3}
 land = [[KIND[r['class']], *cm(p.simplify(.4).exterior.coords)] for r, g in lu if r['class'] in KIND for p in polys(g.intersection(AREA))]
 land = [[0, *cm(p.simplify(3).exterior.coords)] for p in polys(forest.intersection(AREA))] + land
 out = dict(half=HALF, cell=CELL, n=N, lon0=LON0, lat0=LAT0, kx=KX, ky=KY, h=[int(round(v * 100)) for v in H.ravel()],
     far=dict(half=FAR, n=FN, h=[int(round(v)) for v in far.ravel()]),
-    road=drape(road), serv=drape(serv), path=drape(path), walk=drape(walk), mark=drape(marks), curb=curbs(walk),
+    road=drape(road), serv=drape(serv), path=drape(path), walk=drape(walk), mark=drape(marks), med=drape(med), curb=curbs(walk), mcurb=curbs(med), boll=[v for c in boll for v in (round(c[0] * 100), round(c[1] * 100), round(c[2] * 1000), 0)],
     names=names, nodes=[cm(p) for p in nodes], edges=[[e['a'], e['b'], round(e['w'] * 10), e['cls'], e['name'], int(e['one']), cm(e['cs'])] for e in edges],
     bld=B, mosque=mosque, walls=walls, land=land,
     trees=[v for t_ in trees for v in (round(t_[0] * 10), round(t_[1] * 10), t_[2], round(t_[3] * 100))],
