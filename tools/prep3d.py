@@ -83,6 +83,10 @@ for r, g in rows('seg'):
             ka = a['connector_id'] if Point(cs[0]).distance(Point(s.coords[0])) < .1 else ('cut', len(edges), 0)
             kb = b['connector_id'] if Point(cs[-1]).distance(Point(s.coords[-1])) < .1 else ('cut', len(edges), 1)
             edges.append(dict(a=node(ka, cs[0]), b=node(kb, cs[-1]), cs=cs, w=w, cls=CLS[c], one=one, name=nm(prim(r))))
+# açık haritada yanlış ya da eksik adlar, elle doğrulandı: (boylam, enlem, ad); noktaya en yakın sokak parçası adı alır
+FIX = [(29.01315, 41.19853, 'Alaca Menekşe Sokağı')]
+for lo, la, ad in FIX:
+    pt = Point((lo - LON0) * KX, (LAT0 - la) * KY); min(edges, key=lambda e: LineString(e['cs']).distance(pt))['name'] = nm(ad)
 # yalnızca en büyük bağlı parça
 adj = collections.defaultdict(list)
 for i, e in enumerate(edges): adj[e['a']].append(i); adj[e['b']].append(i)
