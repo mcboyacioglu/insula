@@ -5,7 +5,7 @@ import { Rider } from './rider.js';
 import { setAniso } from './textures.js';
 import { loadAssets } from './assets.js';
 import { Post } from './post.js';
-import { CARS, carMaterials } from './car.js';
+import { CARS, carMaterials, TYPE } from './car.js';
 import { PhotoRide } from './photo.js';
 
 const $ = id => document.getElementById(id), fmt = (v, d = 0) => v.toFixed(d).replace('.', ','), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -78,8 +78,7 @@ function placeCamera(dt, t) {
 
 // ------------------------------------------------------------------ trafik
 function makeTraffic() {
-  const g = W.carG;
-  for (let i = 0; i < (lite ? 8 : 14); i++) { const o = new THREE.Group(), cm = carMaterials(); cm.body.color.copy(CARS[(i * 3 + 1) % CARS.length]); for (const [q, r] of [[g.body, cm.body], [g.wheel, W.carM.wheel]]) { const k = new THREE.Mesh(q, r); k.castShadow = k.receiveShadow = true; o.add(k); } o.rotation.order = 'YXZ'; scene.add(o); traffic.push({ o, v: 0, m: null }); }
+  for (let i = 0; i < (lite ? 8 : 14); i++) { const o = new THREE.Group(), t = TYPE(i * 7 + 1), g = W.car[t].g, cm = carMaterials(t); cm.body.color.copy(CARS[(i * 3 + 1) % CARS.length]); for (const [q, r] of [[g.body, cm.body], [g.wheel, W.car[t].M.wheel]]) { const k = new THREE.Mesh(q, r); k.castShadow = k.receiveShadow = true; o.add(k); } o.rotation.order = 'YXZ'; scene.add(o); traffic.push({ o, v: 0, m: null }); }
 }
 function spawn(c, first) {
   for (let i = 0; i < 25; i++) { const E = G.edges[Math.random() * G.edges.length | 0]; if (E.cls > 4 || E.len < 20 || E.rb) continue; const q = G.at(E.i, 1, E.len / 2), d = Math.hypot(q[0] - me.p.x, q[1] - me.p.z); if (d < (first ? 60 : 130) || d > 330) continue; c.m = new Mover(G, E.i, Math.random() < .5 ? 1 : -1, E.len / 2, { random: true }); c.v = 7; c.top = E.cls <= 3 ? 11 : 7.5; return; }

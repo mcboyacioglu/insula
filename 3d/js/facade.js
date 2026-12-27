@@ -32,6 +32,8 @@ if (ty > .5) {
         vec3 gl = mix(room, cc * .55, inC); vec3 rf = reflect(vd, normalize(wN + .010 * vec3(sin(w.y * 3. + sd_), cos(w.x * 2.3 + sd_ * 3.), sin(w.x * 2.))));
         float up = rf.y; vec3 sky = mix(vec3(.52, .60, .68), vec3(.16, .28, .50), smoothstep(.02, .6, up)); sky = mix(vec3(.055, .07, .04), sky, smoothstep(-.02, .14, up - .12 * fbm(vec2(atan(rf.x, rf.z) * 9., 1.))));
         float F = .10 + .90 * pow(1. - clamp(vn_, 0., 1.), 4.); fcGlow += sky * F * (1. - fr) * 1.25; diffuseColor.rgb = mix(gl * (1. - F), trim, fr); fcRough = mix(.55, .42, fr); if (fr < .5) selfSh *= .6;
+        // yarı inik panjur
+        float rl = h21(vec2(sd_, 31.7)); if ((ty < 2.5 || ty > 3.5) && rl > .66) { float cut = wh * (rl > .93 ? .04 : mix(.45, .86, h21(vec2(sd_, 12.3)))); float sh = smoothstep(cut - aa, cut + aa, w.y); float slt = fract(w.y / .055); vec3 pc = (h21(vec2(sd_ * .01, 4.)) > .3 ? vec3(.60, .59, .55) : vec3(.20, .17, .14)) * mix(.62, 1.05, smoothstep(.0, .35, slt)); pc = mix(pc, vec3(.45), step(cut, w.y) * step(w.y, cut + .035)); diffuseColor.rgb = mix(diffuseColor.rgb, pc, sh); fcGlow *= 1. - sh; fcRough = mix(fcRough, .6, sh); if (sh > .5) selfSh = hs; }
       }
     }
   }

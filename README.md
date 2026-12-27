@@ -14,7 +14,7 @@ Harita verisi © OpenStreetMap katkıcıları, Overture Maps (ODbL).
 ## 3D sürüş denemesi (`3d/`)
 Zekeriyaköy'de üçüncü boyutlu serbest sürüş: güç ekrandan verilir, kavşakta yön seçilir. Ana uygulamadan bağımsız, yayında `/3d/` adresinde. three.js 0.187.0 jsDelivr'dan gelir, derleme adımı yok.
 
-- `3d/js/`: `graph.js` sokak ağı ve ilerleme, `world.js` arazi, yol, ağaç, ot ve eşya, `buildings.js` + `facade.js` binalar ve derinlikli pencere gölgelendiricisi, `shade.js` ortak ışık, pişmiş gölge ve hava perspektifi, `air.js` hacimsel bulut ve GPU parçacıkları, `post.js` son işlem (ton, göz uyumu; yüksek kalitede temas gölgesi, güneş huzmesi, ışıma, hareket bulanıklığı), `car.js`, `rider.js`, `photo.js` gerçek fotoğraf modu, `main.js` fizik, kamera, arayüz.
+- `3d/js/`: `graph.js` sokak ağı ve ilerleme, `world.js` arazi, yol, ağaç, ot ve eşya, `buildings.js` + `facade.js` binalar ve derinlikli pencere gölgelendiricisi, `car.js` dört araba tipi (kod içinde modellenir), `shade.js` ortak ışık, pişmiş gölge ve hava perspektifi, `air.js` hacimsel bulut ve GPU parçacıkları, `post.js` son işlem (ton, göz uyumu; yüksek kalitede temas gölgesi, güneş huzmesi, ışıma, hareket bulanıklığı), `car.js`, `rider.js`, `photo.js` gerçek fotoğraf modu, `main.js` fizik, kamera, arayüz.
 - Kalite: dokunmatik cihazda hafif, bilgisayarda yüksek. Başlangıç ekranından ya da `?q=lite` / `?q=high` ile değişir. Bulut, hareket bulanıklığı ve ışıma yalnız yüksekte.
 - Gerçek veri: sokaklar ve adları, bina planları, kat sayıları, yükselti, 16 bin ağacın yeri ve boyu, 1. Cadde'nin 264 fotoğrafı.
 - Tahmin: cephe düzeni ve renkleri, çatı biçimi, bahçe duvarları, park etmiş arabalar, direk ve baba yerleri.
