@@ -1,0 +1,39 @@
+<body style="margin:0;background:#9bc"><script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script><script type="module">
+import * as THREE from 'three'; import { Tree } from '/ez/build/ez-tree.es.js'; import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const P = n => fetch('/ez/src/lib/presets/' + n + '.json').then(r => r.json()), b64 = a => { const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
+const spec = [
+ ['oak_medium', o => { o.leaves.count = 13; o.leaves.size = 3.6; o.branch.length[0] = 27; o.branch.length[1] = 15; o.branch.children[0] = 8; o.branch.start[1] = .36; o.branch.sections[0] = 6; o.branch.sections[1] = 4; o.branch.segments[1] = 4; }, 'oak', 4, 1.9, .62],
+ ['ash_small', o => { o.leaves.count = Math.round(o.leaves.count * 2.1); o.leaves.size *= 1.75; o.branch.sections[0] = 6; o.branch.sections[1] = 4; o.branch.segments[1] = 4; o.branch.segments[2] = 3; }, 'ash', 4, 1.9, .6],
+ ['pine_medium', o => { o.leaves.count = 15; o.leaves.size = 3.3; o.branch.children[0] = 62; o.branch.sections[1] = 3; o.branch.segments[1] = 3; o.branch.sections[0] = 6; o.branch.gnarliness[1] = .04; }, 'pine', 3, 1.7, .4],
+ ['pine_medium', o => { o.seed = 5; o.leaves.count = 9; o.leaves.size = 3.1; o.leaves.start = 0; o.leaves.angle = 25; o.branch.length[0] = 44; o.branch.length[1] = 11; o.branch.children[0] = 95; o.branch.angle[1] = 38; o.branch.start[1] = .04; o.branch.sections[1] = 2; o.branch.segments[1] = 3; o.branch.sections[0] = 5; o.branch.radius[0] = .7; }, 'pine', 3, 1.7, .45],
+ ['bush_2', o => { o.leaves.type = 'ash'; o.leaves.count = Math.round(o.leaves.count * 1.5); o.leaves.size *= 1.5; }, 'ash', 3, 1.8, .4]];
+const out = [], scene = new THREE.Scene(); window.log = [];
+for (const [n, f, tex, keep, grow, cyf] of spec) {
+  const o = await P(n); f(o); const t = new Tree(); t.options.copy ? t.options.copy(o) : Object.assign(t.options, o); t.generate();
+  const [bm, lm] = [t.branchesMesh, t.leavesMesh], bb = new THREE.Box3().setFromObject(lm), H = bb.max.y, S = 1 / H, cx = 0, cy = (bb.min.y + (bb.max.y - bb.min.y) * cyf * .8) * S;
+  const rx = Math.max(bb.max.x, -bb.min.x) * S, ry = (1 - bb.min.y * S) / 2; const pack = (pos, nor, uv, col, idx) => { const q = a => Math.round(a * 16384); return { p: b64(Int16Array.from(pos, q)), n: b64(Int8Array.from(nor, v => Math.round(v * 127))), u: b64(Int16Array.from(uv, v => Math.round(v * 4096))), c: b64(Uint8Array.from(col, v => Math.max(0, Math.min(255, Math.round(v * 255))))), i: b64(Uint16Array.from(idx)), t: idx.length / 3 }; };
+  const lg = lm.geometry, lp = lg.attributes.position.array, ln = lg.attributes.normal.array, lu = lg.attributes.uv.array;
+  const leaf = (every, g) => { const p = [], nn = [], u = [], c = [], ix = []; let k = 0;
+    const Q = lp.length / 12; for (let q = 0; q < Q; q++) { const lf = q >> 1; if (every > 1 && ((lf * 7919) % every || q & 1)) continue; const b = q * 12; let ox = 0, oy = 0, oz = 0; for (let i = 0; i < 4; i++) { ox += lp[b + i * 3] / 4; oy += lp[b + i * 3 + 1] / 4; oz += lp[b + i * 3 + 2] / 4; }
+      for (let i = 0; i < 4; i++) { const x = (ox + (lp[b + i * 3] - ox) * g) * S, y = (oy + (lp[b + i * 3 + 1] - oy) * g) * S, z = (oz + (lp[b + i * 3 + 2] - oz) * g) * S; p.push(x, Math.max(.0, y), z);
+        const v = new THREE.Vector3(x / rx, (y - cy) / ry, z / rx), r = v.length(); v.set(x, (y - cy) * .9 + .06, z).normalize(); const m = new THREE.Vector3(ln[b + i * 3], ln[b + i * 3 + 1], ln[b + i * 3 + 2]); if (m.dot(v) < 0) m.negate(); v.multiplyScalar(1.1).add(m.multiplyScalar(.55)).normalize(); nn.push(v.x, v.y, v.z);
+        u.push(lu[q * 8 + i * 2], lu[q * 8 + i * 2 + 1]); c.push(Math.min(1, .26 + .74 * Math.min(1, r) ** 1.6 * (.78 + .22 * Math.min(1, Math.max(0, y))))); }
+      ix.push(k, k + 1, k + 2, k, k + 2, k + 3); k += 4; }
+    return pack(p, nn, u, c, ix); };
+  const bg = bm.geometry, bp = Array.from(bg.attributes.position.array, v => v * S), bi = Array.from(bg.index.array);
+  // uzak düzey için yalnız kalın dallar
+  const thick = []; for (let i = 0; i < bi.length; i += 3) { const a = bi[i] * 3, b = bi[i + 1] * 3, c = bi[i + 2] * 3, e = Math.min(Math.hypot(bp[a] - bp[b], bp[a + 1] - bp[b + 1], bp[a + 2] - bp[b + 2]), Math.hypot(bp[c] - bp[b], bp[c + 1] - bp[b + 1], bp[c + 2] - bp[b + 2]), Math.hypot(bp[a] - bp[c], bp[a + 1] - bp[c + 1], bp[a + 2] - bp[c + 2])); if (e > .009) thick.push(bi[i], bi[i + 1], bi[i + 2]); }
+  const bc = []; for (let i = 0; i < bp.length; i += 3) bc.push(Math.max(.3, 1 - .7 * Math.min(1, Math.max(0, (bp[i + 1] - bb.min.y * S) * 4))));
+  const br = pack(bp, bg.attributes.normal.array, Array.from(bg.attributes.uv.array, (v, i) => v), bc, bi); br.i2 = b64(Uint16Array.from(thick));
+  out.push({ leaf: leaf(1, 1), leaf2: leaf(keep, grow), br, tex, rx, y0: bb.min.y * S }); log.push([n, 'leaf', out.at(-1).leaf.t, 'mid', out.at(-1).leaf2.t, 'br', br.t, thick.length / 3, 'rx', rx.toFixed(2), 'uvmax', Math.max(...bg.attributes.uv.array).toFixed(1)].join(' '));
+}
+window.out = out;
+// çim ve ot kartları: gerçek bitki taramalarının önden görüntüsü
+const R = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); R.setSize(2048, 512); document.body.append(R.domElement); R.outputColorSpace = 'srgb'; R.setClearColor(0, 0);
+const s2 = new THREE.Scene(); s2.add(new THREE.HemisphereLight(0xffffff, 0x999977, 3)); let sd = 3; const rnd = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+const L = async n => { const g = await new GLTFLoader().loadAsync('/a/mod/' + n + '/m.gltf'), a = []; g.scene.traverse(m => { if (m.isMesh) { m.material.alphaTest = .4; m.material.side = 2; m.material.metalness = 0; m.material.roughness = 1; m.material.normalMap = null; m.material.onBeforeCompile = q => { q.fragmentShader = q.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nif (max(diffuseColor.r, diffuseColor.g) < .022) discard;'); }; a.push(m); } }); return a; };
+const G2 = await L('grass_medium_02'), G1 = await L('grass_medium_01'), W = await L('weed_plant_02'), PW = await L('periwinkle_plant');
+const put = (a, x, s, z) => { const m = a[Math.floor(rnd() * a.length)].clone(); m.position.set(x, 0, z); m.scale.setScalar(s); m.rotation.set(0, rnd() * 6.3, 0); s2.add(m); };
+for (let c = 0; c < 4; c++) for (let i = 0; i < [150, 130, 110, 120][c]; i++) { const x = c + .5 + (rnd() - .5) * .76, e = 1 - Math.abs(x - c - .5) * 1.1; if (c === 0) put(rnd() < .93 ? G1 : G2, x, (1.2 + rnd() * .9) * e, -rnd()); if (c === 1) put(G2, x, (.85 + rnd() * .35) * e, -rnd()); if (c === 2) put(rnd() < .6 ? G1 : W, x, (rnd() < .5 ? 1.3 : 2) * e, -rnd()); if (c === 3) put(rnd() < .85 ? PW : G1, x, (.7 + rnd() * .35) * e, -rnd()); }
+const cam = new THREE.OrthographicCamera(0, 4, .5, 0, -5, 20); cam.position.z = 10; R.render(s2, cam); window.cards = R.domElement.toDataURL('image/png'); window.done = 1;
+</script>
