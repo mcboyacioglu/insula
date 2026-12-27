@@ -388,7 +388,7 @@ def paint(half, size, name, blur):
 paint(HALF, 512, 'ground.jpg', .8); paint(FAR, 512, 'far.jpg', .6)
 
 # pişmiş güneş gölgesi (R), gökyüzü açıklığı (G) ve zemin türü (B: ağaç altı)
-SUN = np.array([-.848, .53]); EL = math.tan(math.radians(37.8))
+SUN = np.array([-.848, .53]); EL = math.tan(math.radians(28.3))
 gr = hz(X1, Z1).astype('float32'); top = gr + np.maximum(bh, can * .85)
 sh = np.zeros_like(gr)
 for k, el in enumerate((EL * .93, EL, EL * 1.07)):

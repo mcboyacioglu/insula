@@ -14,7 +14,7 @@ export async function loadAssets(aniso, step) {
   for (const n of EXTRA) jobs.push(img(`assets/${n}.webp`).then(i => { T[n] = tex(i, true, n.startsWith('bark')); }));
   jobs.push(img('assets/env.png').then(i => {           // karekök kodlu küçük HDR
     const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const p = g.getImageData(0, 0, 256, 128).data, f = new Float32Array(256 * 128 * 4);
-    for (let y = 0; y < 128; y++) for (let x = 0; x < 256; x++) { const a = (y * 256 + x) * 4, b = ((127 - y) * 256 + x) * 4; for (let k = 0; k < 3; k++) f[b + k] = y < 65 ? Math.min(6, (p[a + k] / 255) ** 2 * 16) : [.62, .6, .47][k]; f[b + 3] = 1; }
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 256; x++) { const a = (y * 256 + x) * 4, b = ((127 - y) * 256 + x) * 4; const L = (p[a] ** 2 * .3 + p[a + 1] ** 2 * .6 + p[a + 2] ** 2 * .1) ** .5; for (let k = 0; k < 3; k++) f[b + k] = y < 65 ? Math.min(6, ((p[a + k] * .5 + L * .5 * [1.03, 1, .95][k]) / 255) ** 2 * 16) : [.62, .6, .47][k]; f[b + 3] = 1; }
     const t = new THREE.DataTexture(f, 256, 128, THREE.RGBAFormat, THREE.FloatType); t.mapping = THREE.EquirectangularReflectionMapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; T.env = t;
   }));
   for (const k of ['trees', 'rider']) jobs.push(fetch(`assets/${k}.json`).then(r => { if (!r.ok) throw new Error(k + ' ' + r.status); return r.json(); }).then(t => { T[k] = t; }));

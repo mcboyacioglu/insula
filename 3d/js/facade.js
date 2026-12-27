@@ -37,4 +37,4 @@ if (ty > .5) {
   }
 }`;
 const normal = 'if (fcOn > .5) normal = normalize((viewMatrix * vec4(fcN, 0.)).xyz);', rough = 'if (fcOn > .5) roughnessFactor = fcRough;';
-export const facade = (T, name, size, p) => pbr(T, name, size, { vertexColors: true, ...p }, { vpars, vert, pars, color: map, normal, rough, emit: 'totalEmissiveRadiance += fcGlow;', selfSh: true, lm: 'clamp((vA.y + vB.w) / 5., .0, 1.)', key: 'fc' + name });
+export const facade = (T, name, size, p) => pbr(T, name, size, { vertexColors: true, ...p }, { vpars, vert, pars, map: name === 'plaster' ? 'diffuseColor.rgb = mix(vec3(.33, .327, .318), diffuseColor.rgb / diffuse, .22) * diffuse;' : '', color: map, normal, rough, emit: 'totalEmissiveRadiance += fcGlow;', selfSh: true, lm: 'clamp((vA.y + vB.w) / 5., .0, 1.)', key: 'fc' + name });

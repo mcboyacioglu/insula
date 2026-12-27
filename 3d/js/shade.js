@@ -1,6 +1,6 @@
 // Ortak ışık ve malzeme kuralları: pişmiş uzak gölge + ortam örtmesi, hava perspektifi, sıkıştırılmış normal/pürüz dokusu.
 import * as THREE from 'three';
-export const SUN = new THREE.Vector3(-.67, .613, .419).normalize();      // tools/prep3d.py ile aynı yön
+export const SUN = new THREE.Vector3(-.7467, .4741, .4667).normalize();      // tools/prep3d.py ile aynı yön
 export const shared = { uLM: { value: null }, uHalf: { value: 1160 }, time: { value: 0 }, uEye: { value: new THREE.Vector3() } };
 const C = THREE.ShaderChunk, sun = `vec3(${SUN.x.toFixed(4)}, ${SUN.y.toFixed(4)}, ${SUN.z.toFixed(4)})`;
 C.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vWP;\n#endif'; C.fog_vertex = '#ifdef USE_FOG\n vWP = cameraPosition + transpose(mat3(viewMatrix)) * mvPosition.xyz;\n#endif';
@@ -8,7 +8,7 @@ C.fog_pars_fragment = '#ifdef USE_FOG\n uniform vec3 fogColor; varying vec3 vWP;
 C.fog_fragment = `#ifdef USE_FOG
  vec3 fgd = vWP - cameraPosition; float fgl = length(fgd); fgd /= max(fgl, .001);
  float fgf = 1. - exp(-pow(fgl * fogDensity, 1.35)); float fgs = pow(max(dot(fgd, ${sun}), 0.), 5.);
- gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, vec3(1.25, 1.08, .84), fgs * .55), fgf);
+ gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, vec3(1.45, 1.10, .74), fgs * .6), fgf);
 #endif`;
 // yönlü ışık: gölge haritasının dışında pişmiş gölgeye geç, malzemenin kendi gölgesini uygula
 C.lights_fragment_begin = 'float bakeAO = 1.;\n#ifdef LM\n vec4 lmT = texture2D(uLM, vWP.xz / (2. * uHalf) + .5); float lmH = LM; bakeAO = mix(.42 + .58 * lmT.g, 1., lmH); float lmS = mix(lmT.r, 1., lmH); float lmD = smoothstep(52., 68., length(vWP.xz - uEye.xz));\n#endif\n' + C.lights_fragment_begin.replace(/(directLight\.color \*= \( directLight\.visible && receiveShadow \) \? getShadow\( directional[^;]+;)/, (m) => m + '\n#ifdef LM\n directLight.color *= mix(1., lmS, lmD);\n#endif\n#ifdef SELFSH\n directLight.color *= selfSh;\n#endif');
@@ -39,4 +39,6 @@ export function pbr(T, name, size, p = {}, o = {}) {
   return fx(new THREE.MeshStandardMaterial({ map: c(T[name + '_d']), normalMap: c(T[name + '_n']), roughness: 1, metalness: 0, ...p }), { packed: true, lm: '0.', key: name, ...o });
 }
 // yaprak: arkadan gelen güneş geçsin
-export const leafLight = `{ float bk = max(dot(-geometryViewDir, directionalLights[0].direction), 0.); reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.05, 1.12, .55) * directionalLights[0].color * (.04 + .22 * bk * bk * bk) * vColor.g; }`;
+export const leafLight = `{ float bk = max(dot(-geometryViewDir, directionalLights[0].direction), 0.); reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.1, 1.05, .5) * directionalLights[0].color * (.03 + .24 * bk * bk * bk) * vColor.g; }`;
+// yaprak rengi: doygunluğu kır, tona göre zeytine kaydır
+export const leafTone = 'diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .6, .1))), diffuseColor.rgb, .74) * vec3(.80, .91, .80);';

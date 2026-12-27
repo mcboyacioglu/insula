@@ -11,7 +11,7 @@ export function materials(T, lite) {
   const D = THREE.DoubleSide, std = o => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .75, ...o });
   return {
     plaster: facade(T, 'plaster', 2.2, { normalScale: new THREE.Vector2(.35, .35), color: new THREE.Color(1.75, 1.75, 1.75) }), brick: facade(T, 'brick', 2, { color: new THREE.Color(2.7, 2.3, 2.1) }), stone: facade(T, 'stone', 3, { color: new THREE.Color(1.5, 1.5, 1.5) }),
-    roof: pbr(T, 'roof', 2.6, { vertexColors: true, side: D, normalScale: new THREE.Vector2(1.3, 1.3) }, { map: 'diffuseColor.rgb *= vec3(1.05, .82, .72) * (.72 + .5 * fbm(vWP.xz * .7)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10, .095, .075), .35 * smoothstep(.55, .8, fbm(vWP.xz * .23 + 4.)));', lm: null }),
+    roof: pbr(T, 'roof', 2.6, { vertexColors: true, side: D, normalScale: new THREE.Vector2(1.3, 1.3) }, { map: 'diffuseColor.rgb *= vec3(1.05, .82, .72); diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.34, .5, .16))), diffuseColor.rgb, .70) * vec3(.96, .93, .92) * (.62 + .5 * fbm(vWP.xz * .7)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10, .095, .075), .35 * smoothstep(.55, .8, fbm(vWP.xz * .23 + 4.)));', lm: null }),
     base: pbr(T, 'wall', 2.6, { vertexColors: true, color: new THREE.Color(1.5, 1.5, 1.5) }), plain: fx(std({ side: D }), { key: 'pl' }), deck: pbr(T, 'concrete', 3, { vertexColors: true, side: D }, { lm: null }),
     rail: fx(new THREE.MeshStandardMaterial({ map: X.rail(), alphaTest: .5, side: D, roughness: .5 }), { key: 'rail' }), glass: fx(new THREE.MeshStandardMaterial({ color: 0x9fb4b8, transparent: true, opacity: .28, roughness: .05, side: D, depthWrite: false, envMapIntensity: 1.5 }), { key: 'gl' }),
   };
@@ -84,6 +84,7 @@ function hip(Q, pl, P, y, k, R, trim, eave) {      // dikdörtgen plan: kırma y
   if (gable) { face(o[2], o[1], r1, null, W + 2 * e, 0, hw); face(o[0], o[3], r0, null, W + 2 * e, 0, hw); }
   else { const A = q(0, 0), B = q(0, W), C = q(L, 0), D = q(L, W), m0 = q(0, W / 2), m1 = q(L, W / 2); pl.tri(V(B), V(A), V(m0, H), [0, 0], [0, 0], [0, 0], trim); pl.tri(V(C), V(D), V(m1, H), [0, 0], [0, 0], [0, 0], trim); }
   for (let i = 0; i < 4; i++) { const A = o[(i + 1) % 4], B = o[i]; pl.quad(V(A, -.2), V(B, -.2), V(B, .03), V(A, .03), 0, 0, 1, 1, trim); }
+  for (let i = 0; i < 4 && eave; i++) { const A = o[(i + 1) % 4], B = o[i], dx = B[0] - A[0], dz = B[1] - A[1], l = Math.hypot(dx, dz), gx = -dz / l * .09, gz = dx / l * .09, m = p => [p[0] + gx, y - .19, p[1] + gz], t = p => [p[0] + gx * 1.35, y - .06, p[1] + gz * 1.35], b = p => [p[0], y - .24, p[1]], G = [.30, .27, .25]; pl.quad(b(A), b(B), m(B), m(A), 0, 0, 1, 1, G); pl.quad(m(A), m(B), t(B), t(A), 0, 0, 1, 1, G); }      // yağmur oluğu
   pl.quad(V(o[0], -.19), V(o[1], -.19), V(o[2], -.19), V(o[3], -.19), 0, 0, 1, 1, [.62, .58, .52]);
   const cap = (p, h0, r, h1) => { const A = V(p, h0), B = V(r, h1), dx = B[0] - A[0], dz = B[2] - A[2], l = Math.hypot(dx, dz) || 1, X = -dz / l * .16, Z = dx / l * .16, t = Math.hypot(l, h1 - h0), up = v => [v[0], v[1] + .11, v[2]], s = (v, g) => [v[0] + X * g, v[1] - .02, v[2] + Z * g]; Q.quad(s(A, 1), s(B, 1), up(B), up(A), 0, .1, t, .3, k); Q.quad(s(B, -1), s(A, -1), up(A), up(B), 0, .1, t, .3, k); };
   cap(r0, H, r1, H); if (gable) { cap(o[0], 0, r0, H); cap(o[3], 0, r0, H); cap(o[1], 0, r1, H); cap(o[2], 0, r1, H); }

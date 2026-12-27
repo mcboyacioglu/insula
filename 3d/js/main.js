@@ -172,7 +172,7 @@ addEventListener('keyup', e => { if (e.key === ' ') brake(false); }); addEventLi
 let last = 0, clock = 0, slow = 0, fast = 0, tick = 0;
 export function step(dt) {
   clock += dt;
-  if (mode === 'ride') { if ($('map').hidden) { const d = physics(dt); placeRider(dt, d); drive(dt); placeCamera(dt); W.update(me.p.x, S.y, me.p.z, clock); if (tick++ % 6 === 0) { hud(); drawMini(); } } hum(); }
+  if (mode === 'ride') { if ($('map').hidden) { const d = physics(dt); placeRider(dt, d); drive(dt); placeCamera(dt); W.update(me.p.x, S.y, me.p.z, clock); if (tick++ % 6 === 0) { hud(); drawMini(); post.eye = W.exposure(me.p.x, me.p.z); } } hum(); }
   else if (mode === 'photo') { if ($('map').hidden) { photoStep(dt); if (tick++ % 6 === 0) { hud(); drawMini(); } } hum(); }
   else { const a = clock * .035 + 2.2, p = me.p, y = S.y; camera.position.set(p.x + Math.cos(a) * 120, y + 52, p.z + Math.sin(a) * 120); camera.lookAt(p.x, y + 8, p.z); W.update(p.x, y, p.z, clock); }
 }
