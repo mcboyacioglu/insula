@@ -10,7 +10,7 @@ const WHITE = rgb('#f2efe8'), DARK = rgb('#33363b'), WOOD = rgb('#6b4329'), GREY
 export function materials(T, lite) {
   const D = THREE.DoubleSide, std = o => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .75, ...o });
   return {
-    plaster: facade(T, 'plaster', 2.2, { normalScale: new THREE.Vector2(.35, .35), color: new THREE.Color(1.75, 1.75, 1.75) }), brick: facade(T, 'brick', 2, { color: new THREE.Color(1.5, 1.4, 1.35) }), stone: facade(T, 'stone', 3, { color: new THREE.Color(1.5, 1.5, 1.5) }),
+    plaster: facade(T, 'plaster', 2.2, { normalScale: new THREE.Vector2(.35, .35), color: new THREE.Color(1.75, 1.75, 1.75) }), brick: facade(T, 'brick', 2, { color: new THREE.Color(2.7, 2.3, 2.1) }), stone: facade(T, 'stone', 3, { color: new THREE.Color(1.5, 1.5, 1.5) }),
     roof: pbr(T, 'roof', 2.6, { vertexColors: true, side: D, normalScale: new THREE.Vector2(1.3, 1.3) }, { map: 'diffuseColor.rgb *= vec3(1.05, .82, .72) * (.72 + .5 * fbm(vWP.xz * .7)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10, .095, .075), .35 * smoothstep(.55, .8, fbm(vWP.xz * .23 + 4.)));', lm: null }),
     base: pbr(T, 'wall', 2.6, { vertexColors: true, color: new THREE.Color(1.5, 1.5, 1.5) }), plain: fx(std({ side: D }), { key: 'pl' }), deck: pbr(T, 'concrete', 3, { vertexColors: true, side: D }, { lm: null }),
     rail: fx(new THREE.MeshStandardMaterial({ map: X.rail(), alphaTest: .5, side: D, roughness: .5 }), { key: 'rail' }), glass: fx(new THREE.MeshStandardMaterial({ color: 0x9fb4b8, transparent: true, opacity: .28, roughness: .05, side: D, depthWrite: false, envMapIntensity: 1.5 }), { key: 'gl' }),

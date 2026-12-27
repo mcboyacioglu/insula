@@ -14,7 +14,26 @@ Harita verisi © OpenStreetMap katkıcıları, Overture Maps (ODbL).
 ## 3D sürüş denemesi (`3d/`)
 Zekeriyaköy'de üçüncü boyutlu serbest sürüş: güç ekrandan verilir, kavşakta yön seçilir. Ana uygulamadan bağımsız, yayında `/3d/` adresinde. three.js 0.187.0 jsDelivr'dan gelir, derleme adımı yok.
 
-- `3d/js/graph.js` sokak ağı ve ilerleme, `world.js` sahne, `rider.js` bisikletçi, `textures.js` tarayıcıda çizilen dokular, `main.js` fizik, kamera, arayüz.
-- Gerçek veri: sokaklar ve adları, bina planları, yeşil alanlar (Overture/OSM, Microsoft), yükseklik (Copernicus DEM 30 m, yumuşatılmış), ağaç yoğunluğu ve zemin rengi (Sentinel-2, 20.07.2026).
-- Tahmin: bina yükseklikleri, cepheler, çatılar, bahçe duvarları, park etmiş arabalar, direkler.
-- Veriyi yenileme: `tools/ov.py` ile `seg, bld, lu, lc, land, inf, pl` parquet dosyaları, `tools/s2crop.py`, sonra `python3 tools/prep3d.py <veri klasörü> 3d/data`.
+- `3d/js/`: `graph.js` sokak ağı ve ilerleme, `world.js` arazi, yol, ağaç, ot ve eşya, `buildings.js` + `facade.js` binalar ve derinlikli pencere gölgelendiricisi, `shade.js` ortak ışık, pişmiş gölge ve hava perspektifi, `air.js` hacimsel bulut ve GPU parçacıkları, `post.js` son işlem (ton, ışıma, hareket bulanıklığı), `car.js`, `rider.js`, `photo.js` gerçek fotoğraf modu, `main.js` fizik, kamera, arayüz.
+- Kalite: dokunmatik cihazda hafif, bilgisayarda yüksek. Başlangıç ekranından ya da `?q=lite` / `?q=high` ile değişir. Bulut, hareket bulanıklığı ve ışıma yalnız yüksekte.
+- Gerçek veri: sokaklar ve adları, bina planları, kat sayıları, yükselti, 16 bin ağacın yeri ve boyu, 1. Cadde'nin 264 fotoğrafı.
+- Tahmin: cephe düzeni ve renkleri, çatı biçimi, bahçe duvarları, park etmiş arabalar, direk ve baba yerleri.
+
+Kaynaklar ve lisanslar:
+
+| Kaynak | Kullanım | Lisans |
+|---|---|---|
+| OpenStreetMap, Overture, Microsoft | sokak, bina planı | ODbL |
+| GlobalBuildingAtlas (TUM) | bina yüksekliği → kat sayısı | **CC BY-NC 4.0: ücretli sürümden önce değiştirilmeli** |
+| Meta ve WRI ağaç yüksekliği v2 (görüntü © 2016 Vantor) | ağaç yeri ve boyu | CC BY 4.0 |
+| Copernicus DEM, Sentinel-2 | yükselti, zemin rengi | Copernicus, atıf |
+| Panoramax, üretici burakonder | `3d/photos/` | CC BY-SA 4.0 (uyarlamalar aynı lisansla) |
+| Poly Haven | `3d/assets/` doku, ot, gökyüzü | CC0 |
+| EZ-Tree | ağaç modelleri, yaprak ve kabuk | MIT |
+
+Veriyi yenileme:
+
+1. `tools/ov.py` ile `seg, bld, lu, lc, land, inf, pl` parquet dosyaları; `tools/s2crop.py` (yaz ve kış, kış çıktısı `ndvi_w.npy`); `tools/gba.py`; `tools/chm.py`.
+2. `python3 tools/prep3d.py <veri klasörü> 3d/data` (pişmiş gölge ve örtme `light.jpg` dahil).
+3. `tools/trees3d.html` tarayıcıda açılır, `window.out` (ağaçlar) ve `window.cards` (ot kartları) kaydedilir; ardından `tools/assets3d.py`, `tools/rider3d.py`, `tools/photos3d.py` (kullanım satırları dosyaların başında).
+

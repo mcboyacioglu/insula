@@ -24,10 +24,12 @@
     <div><b id="mU">0</b><span>tırmanış m</span></div>
     <div><b id="mT">0:00</b><span>süre</span></div>
   </div>
+  <div id="cr">Fotoğraflar: burakonder, <a href="https://panoramax.burakonder.net" target="_blank" rel="noopener">Panoramax</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.tr" target="_blank" rel="noopener">CC BY-SA 4.0</a></div>
   <button id="mini" aria-label="Haritayı aç"><canvas id="miniC"></canvas></button>
   <div id="tools">
     <button id="bCam" title="Kamera (C)">Kamera</button>
     <button id="bTurn" title="Geri dön (U)">Geri dön</button>
+    <button id="bReal" hidden>Gerçek görüntü</button>
     <button id="bSnd" title="Ses (M)" aria-pressed="true">Ses</button>
   </div>
   <div id="dock">
@@ -56,7 +58,8 @@
     <p>Gerçek sokaklar, gerçek eğimler. Gücü sen ver, kavşakta yönü sen seç.</p>
     <div id="spots" hidden></div>
     <div id="load"><i></i><span>Hazırlanıyor</span></div>
-    <small>Harita © OpenStreetMap katkıcıları, Overture Maps, Microsoft. Yükseklik: Copernicus DEM. Bitki örtüsü: Copernicus Sentinel-2, 2026.</small>
+    <button id="qual" hidden></button>
+    <small>Harita © OpenStreetMap katkıcıları, Overture Maps, Microsoft. Yükseklik: Copernicus DEM. Ağaçlar: Meta ve WRI ağaç yüksekliği haritası, Sentinel-2. Bina yükseklikleri: GlobalBuildingAtlas. Malzemeler: Poly Haven, EZ-Tree. Sokak fotoğrafları: burakonder, Panoramax, CC BY-SA 4.0. Cepheler ve bahçeler temsilidir.</small>
   </div>
 </div>
 <script type="module" src="js/main.js"></script>

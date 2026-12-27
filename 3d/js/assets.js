@@ -17,6 +17,6 @@ export async function loadAssets(aniso, step) {
     for (let y = 0; y < 128; y++) for (let x = 0; x < 256; x++) { const a = (y * 256 + x) * 4, b = ((127 - y) * 256 + x) * 4; for (let k = 0; k < 3; k++) f[b + k] = y < 65 ? Math.min(6, (p[a + k] / 255) ** 2 * 16) : [.62, .6, .47][k]; f[b + 3] = 1; }
     const t = new THREE.DataTexture(f, 256, 128, THREE.RGBAFormat, THREE.FloatType); t.mapping = THREE.EquirectangularReflectionMapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; T.env = t;
   }));
-  jobs.push(fetch('assets/trees.json').then(r => { if (!r.ok) throw new Error('ağaçlar ' + r.status); return r.json(); }).then(t => { T.trees = t; }));
+  for (const k of ['trees', 'rider']) jobs.push(fetch(`assets/${k}.json`).then(r => { if (!r.ok) throw new Error(k + ' ' + r.status); return r.json(); }).then(t => { T[k] = t; }));
   let n = 0; jobs.forEach(j => j.then(() => step(++n / jobs.length)).catch(() => {})); await Promise.all(jobs); return T;
 }

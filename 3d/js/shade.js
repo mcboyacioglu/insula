@@ -11,8 +11,8 @@ C.fog_fragment = `#ifdef USE_FOG
  gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, vec3(1.25, 1.08, .84), fgs * .55), fgf);
 #endif`;
 // yönlü ışık: gölge haritasının dışında pişmiş gölgeye geç, malzemenin kendi gölgesini uygula
-C.lights_fragment_begin = 'float bakeAO = 1.;\n#ifdef LM\n vec4 lmT = texture2D(uLM, vWP.xz / (2. * uHalf) + .5); float lmH = LM; bakeAO = mix(lmT.g, 1., lmH); float lmS = mix(lmT.r, 1., lmH); float lmD = smoothstep(52., 68., length(vWP.xz - uEye.xz));\n#endif\n' + C.lights_fragment_begin.replace(/(directLight\.color \*= \( directLight\.visible && receiveShadow \) \? getShadow\( directional[^;]+;)/, (m) => m + '\n#ifdef LM\n directLight.color *= mix(1., lmS, lmD);\n#endif\n#ifdef SELFSH\n directLight.color *= selfSh;\n#endif');
-C.aomap_fragment += '\n#ifdef LM\n reflectedLight.indirectDiffuse *= bakeAO; reflectedLight.indirectSpecular *= bakeAO * bakeAO;\n#endif\n';
+C.lights_fragment_begin = 'float bakeAO = 1.;\n#ifdef LM\n vec4 lmT = texture2D(uLM, vWP.xz / (2. * uHalf) + .5); float lmH = LM; bakeAO = mix(.42 + .58 * lmT.g, 1., lmH); float lmS = mix(lmT.r, 1., lmH); float lmD = smoothstep(52., 68., length(vWP.xz - uEye.xz));\n#endif\n' + C.lights_fragment_begin.replace(/(directLight\.color \*= \( directLight\.visible && receiveShadow \) \? getShadow\( directional[^;]+;)/, (m) => m + '\n#ifdef LM\n directLight.color *= mix(1., lmS, lmD);\n#endif\n#ifdef SELFSH\n directLight.color *= selfSh;\n#endif');
+C.aomap_fragment += '\n#ifdef LM\n reflectedLight.indirectDiffuse *= bakeAO; reflectedLight.indirectSpecular *= bakeAO;\n#endif\n';
 const NZ = C.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;\n\n\t#if', 'texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0; mapN.z = sqrt(saturate(1. - dot(mapN.xy, mapN.xy)));\n\n\t#if');
 export const NOISE = `float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }

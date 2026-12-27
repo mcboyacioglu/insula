@@ -6,6 +6,7 @@ import { setAniso } from './textures.js';
 import { loadAssets } from './assets.js';
 import { Post } from './post.js';
 import { CARS, carMaterials } from './car.js';
+import { PhotoRide } from './photo.js';
 
 const $ = id => document.getElementById(id), fmt = (v, d = 0) => v.toFixed(d).replace('.', ','), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const nice = p => new Promise(r => setTimeout(() => r(p()), 0));
@@ -24,9 +25,9 @@ const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, .25
 // kalite: telefonda hafif, bilgisayarda yüksek; başlangıç ekranından değiştirilir
 const phone = matchMedia('(pointer: coarse)').matches, q0 = new URLSearchParams(location.search).get('q') || store.get('quality', null), lite = q0 ? q0 === 'lite' : phone; let ratio = Math.min(devicePixelRatio, phone ? 1.4 : 1.6); renderer.shadowMap.autoUpdate = false;
 const post = new Post(renderer, scene, camera, !lite);
-function size() { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.size(innerWidth, innerHeight, ratio); post.first = undefined; camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 1 ? 72 : 60; camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * (innerHeight < 520 ? .17 : camera.aspect < 1 ? .05 : .09), innerWidth, innerHeight); if (!$('map').hidden) drawMap(); }
+function size() { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.size(innerWidth, innerHeight, ratio); if (W?.air) W.air.dust.material.uniforms.scale.value = innerHeight * ratio * .85; post.first = undefined; camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 1 ? 72 : 60; camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * (innerHeight < 520 ? .17 : camera.aspect < 1 ? .05 : .09), innerWidth, innerHeight); if (!$('map').hidden) drawMap(); }
 
-let D, G, W, me, rider, traffic = [], mode = 'intro', view = store.get('view', 0);
+let D, G, W, PR = null, me, rider, traffic = [], mode = 'intro', view = store.get('view', 0);
 const S = { v: 0, dist: 0, climb: 0, t: 0, grade: 0, power: 150, shown: 0, cad: 0, brake: false, y: 0, lean: 0 };
 
 // ------------------------------------------------------------------ sürüş
@@ -42,6 +43,21 @@ function physics(dt) {
   S.dist += d; if (S.v > .3) S.t += dt; const h0 = me.p.h; me.pose(); if (!me.uturn) me.p.h = wrap(h0 + clamp(wrap(me.p.h - h0), -3.2 * dt, 3.2 * dt)); S.y = W.hz(me.p.x, me.p.z) + .05; if (S.y > y0) S.climb += S.y - y0;
   const cad = S.shown > 15 && S.v > .4 ? clamp(58 + S.v * 3.4 + S.shown * .02 - S.grade * 90, 48, 104) : 0; S.cad += (cad - S.cad) * Math.min(1, dt * 3); return d;
 }
+// gerçek fotoğraf modu: 1. Cadde boyunca ileri
+function photoStep(dt) {
+  const s0 = PR.s, at = s => { const P = PR.d.p; let i = 0; while (i < P.length - 2 && P[i + 1][2] < s) i++; const t = clamp((s - P[i][2]) / (P[i + 1][2] - P[i][2]), 0, 1); return W.hz(P[i][0] + (P[i + 1][0] - P[i][0]) * t, P[i][1] + (P[i + 1][1] - P[i][1]) * t); }, gr = clamp((at(s0 + 18) - at(s0 - 18)) / 36, -.15, .15);
+  const P = S.brake ? 0 : S.power; S.shown += (P - S.shown) * Math.min(1, dt * 2.5); S.grade += (gr - S.grade) * Math.min(1, dt); const F = Math.min(S.shown * .97 / Math.max(S.v, 1.4), 260) - MASS * g0 * (S.grade + (S.v > .05 ? .0055 : 0)) - .5 * 1.2 * .33 * S.v * S.v - (S.brake ? 430 : 0); S.v = Math.max(0, S.v + F / MASS * dt);
+  let d = S.v * dt; if (!PR.ready || s0 >= PR.len - 1) { d = 0; if (s0 >= PR.len - 1) S.v = 0; } S.dist += d; S.climb += Math.max(0, S.grade) * d; if (S.v > .3) S.t += dt; const cad = S.shown > 15 && S.v > .4 ? clamp(58 + S.v * 3.4 + S.shown * .02 - S.grade * 90, 48, 104) : 0; S.cad += (cad - S.cad) * Math.min(1, dt * 3);
+  rider.first(view === 1); rider.pedal(S.cad / 60 * 6.283 * dt); rider.roll_(d); const y = (PR.d.yaw[PR.i] || 0) / 180 * Math.PI / 12; S.lean += (clamp(y * S.v * .35, -.2, .2) - S.lean) * Math.min(1, dt * 2); const q = PR.place(s0 + d, camera, rider, view === 1, 0, S.lean); PR.pos = { x: q.x, z: q.z, h: q.h }; cam.h += wrap(q.h - cam.h) * Math.min(1, dt * 3); S.y = W.hz(q.x, q.z);
+}
+async function startPhoto(near) {
+  $('street').textContent = TX.street = 'Fotoğraflar iniyor'; $('hud').hidden = false; $('start').classList.add('off'); try { PR ||= await PhotoRide.load(); } catch (e) { console.error(e); text('street', 'Fotoğraflar açılamadı'); return; }
+  PR.scene.environment = scene.environment; PR.scene.environmentIntensity = .55; let s = 1240; if (near) { let b = 1e9; for (const p of PR.d.p) { const d = Math.hypot(p[0] - near.x, p[1] - near.z); if (d < b) { b = d; s = p[2]; } } }
+  mode = 'photo'; document.body.classList.add('photo'); PR.i = 0; PR.s = s; Object.assign(S, { v: near ? S.v : 0, dist: near ? S.dist : 0, climb: near ? S.climb : 0, t: near ? S.t : 0, grade: 0, lean: 0 }); if (view === 2) view = 0; rider.fp = null; rider.group.rotation.order = 'YXZ'; PR.scene.add(rider.group); post.scene(PR.scene, 1); photoStep(.001); cam.h = PR.pos.h; setPower(S.power || 150); audio(); $('bReal').textContent = '3D görünüm'; $('bReal').hidden = false;
+}
+function leavePhoto() { if (mode !== 'photo') return; document.body.classList.remove('photo'); scene.add(rider.group); rider.fp = null; post.scene(scene); $('bReal').textContent = 'Gerçek görüntü'; mode = 'ride'; W.last = W.lastG = null; }
+const nearPhoto = () => PATH && PATH.some(p => Math.abs(p[0] - me.p.x) < 26 && Math.abs(p[1] - me.p.z) < 26);
+let PATH = null; fetch('photos/photos.json').then(r => r.json()).then(j => { PATH = j.p; }).catch(() => {});
 function placeRider(dt, d) {
   const p = me.p, q = me.uturn ? p : (() => { const a = me.smooth(3), b = me.smooth(6); return { h: Math.atan2(b[0] - a[0], -(b[1] - a[1])) }; })(), turn = wrap(q.h - p.h);
   S.lean += (clamp(turn * S.v * .11, -.42, .42) - S.lean) * Math.min(1, dt * 5); const r = rider.group; r.position.set(p.x, S.y, p.z); r.rotation.set(Math.atan(S.grade), -p.h, -S.lean, 'YXZ'); rider.bar.rotation.y = 0; rider.head.rotation.y = -clamp(turn * .8, -.6, .6); rider.pedal(S.cad / 60 * 6.283 * dt); rider.roll_(d);
@@ -63,7 +79,7 @@ function placeCamera(dt, t) {
 // ------------------------------------------------------------------ trafik
 function makeTraffic() {
   const g = W.carG;
-  for (let i = 0; i < 9; i++) { const o = new THREE.Group(), cm = carMaterials(); cm.body.color.copy(CARS[(i * 3 + 1) % CARS.length]); for (const [q, r] of [[g.body, cm.body], [g.wheel, W.carM.wheel]]) { const k = new THREE.Mesh(q, r); k.castShadow = k.receiveShadow = true; o.add(k); } o.rotation.order = 'YXZ'; scene.add(o); traffic.push({ o, v: 0, m: null }); }
+  for (let i = 0; i < (lite ? 8 : 14); i++) { const o = new THREE.Group(), cm = carMaterials(); cm.body.color.copy(CARS[(i * 3 + 1) % CARS.length]); for (const [q, r] of [[g.body, cm.body], [g.wheel, W.carM.wheel]]) { const k = new THREE.Mesh(q, r); k.castShadow = k.receiveShadow = true; o.add(k); } o.rotation.order = 'YXZ'; scene.add(o); traffic.push({ o, v: 0, m: null }); }
 }
 function spawn(c, first) {
   for (let i = 0; i < 25; i++) { const E = G.edges[Math.random() * G.edges.length | 0]; if (E.cls > 4 || E.len < 20 || E.rb) continue; const q = G.at(E.i, 1, E.len / 2), d = Math.hypot(q[0] - me.p.x, q[1] - me.p.z); if (d < (first ? 60 : 130) || d > 330) continue; c.m = new Mover(G, E.i, Math.random() < .5 ? 1 : -1, E.len / 2, { random: true }); c.v = 7; c.top = E.cls <= 3 ? 11 : 7.5; return; }
@@ -90,7 +106,7 @@ function audio() {
   snd = { wind: mk('lowpass', 400, .4), tyre: mk('bandpass', 900, .8), next: 0 };
 }
 function hum() {
-  if (!snd) return; const t = AC.currentTime, on = sound && mode === 'ride' ? 1 : 0; snd.wind.g.gain.setTargetAtTime(on * Math.min(.22, S.v * S.v * .0009), t, .2); snd.wind.l.frequency.setTargetAtTime(250 + S.v * 45, t, .2); snd.tyre.g.gain.setTargetAtTime(on * Math.min(.03, S.v * .0028), t, .2);
+  if (!snd) return; const t = AC.currentTime, on = sound && mode !== 'intro' ? 1 : 0; snd.wind.g.gain.setTargetAtTime(on * Math.min(.22, S.v * S.v * .0009), t, .2); snd.wind.l.frequency.setTargetAtTime(250 + S.v * 45, t, .2); snd.tyre.g.gain.setTargetAtTime(on * Math.min(.03, S.v * .0028), t, .2);
   if (on && S.cad < 20 && S.v > 1.5) { snd.next = Math.max(snd.next, t); while (snd.next < t + .12) { const o = AC.createOscillator(), g = AC.createGain(); o.type = 'square'; o.frequency.value = 2600; g.gain.setValueAtTime(.012, snd.next); g.gain.exponentialRampToValueAtTime(.0001, snd.next + .012); o.connect(g).connect(AC.destination); o.start(snd.next); o.stop(snd.next + .015); snd.next += .36 / S.v; } }
 }
 
@@ -98,11 +114,15 @@ function hum() {
 const TX = {}, text = (id, v) => { if (TX[id] !== v) { TX[id] = v; $(id).textContent = v; } };
 const tb = Object.fromEntries([...document.querySelectorAll('#turns button')].map(b => [b.dataset.t, b]));
 function hud() {
-  text('mV', String(Math.round(S.v * 3.6))); text('mP', String(Math.round(S.shown))); const g = S.grade * 100; text('mG', (g < -.05 ? '−' : '') + fmt(Math.abs(g), 1)); text('mC', String(Math.round(S.cad))); text('mD', fmt(S.dist / 1000, 2)); text('mU', String(Math.round(S.climb)));
-  const t = S.t | 0, h = t / 3600 | 0; text('mT', (h ? h + ':' + String((t / 60 | 0) % 60).padStart(2, '0') : String(t / 60 | 0)) + ':' + String(t % 60).padStart(2, '0'));
+  if (mode === 'photo') { hudNumbers(); text('street', PR.s >= PR.len - 1 ? '1. Cadde sonu' : '1. Cadde · gerçek görüntü'); $('turns').classList.add('none'); return; }
+  hudNumbers(); $('bReal').hidden = !nearPhoto();
   text('street', me.cur.name || (me.cur.cls > 4 ? 'Ara yol' : 'İsimsiz sokak'));
   const j = me.j, dj = me.toJunction(), show = j && dj < 170 && !me.uturn;
   for (const k of 'LSR') { const o = show && j.pick[k], b = tb[k], lab = o ? (o.name || (o.cls > 4 ? 'Ara yol' : 'İsimsiz sokak')) : { L: 'Sol', S: 'Düz', R: 'Sağ' }[k]; b.disabled = !o; if (k === 'L') $('turns').classList.toggle('none', !show); b.classList.toggle('on', !!o && j.sel === o); if (TX['t' + k] !== lab) { TX['t' + k] = lab; b.lastElementChild.textContent = lab; } }
+}
+function hudNumbers() {
+  text('mV', String(Math.round(S.v * 3.6))); text('mP', String(Math.round(S.shown))); const g = S.grade * 100; text('mG', (g < -.05 ? '−' : '') + fmt(Math.abs(g), 1)); text('mC', String(Math.round(S.cad))); text('mD', fmt(S.dist / 1000, 2)); text('mU', String(Math.round(S.climb)));
+  const t = S.t | 0, h = t / 3600 | 0; text('mT', (h ? h + ':' + String((t / 60 | 0) % 60).padStart(2, '0') : String(t / 60 | 0)) + ':' + String(t % 60).padStart(2, '0'));
 }
 const CW = [0, 5, 4.2, 3.6, 2.4, 1.3, 1];
 function streets(c, k, pick) {
@@ -135,16 +155,16 @@ function drawMap() {
 function setPower(v) { S.power = clamp(Math.round(v / 5) * 5, 0, 400); $('pIn').value = S.power; $('pIn').style.setProperty('--p', S.power / 4 + '%'); $('powV').textContent = S.power + ' W'; }
 function brake(on) { S.brake = on; $('bBrake').classList.toggle('on', on); }
 function setView(v) { view = v % 3; store.set('view', view); cam.first = true; }
-function startAt(e, s, dir = 1) { me.place(e, dir, s); Object.assign(S, { v: 0, dist: 0, climb: 0, t: 0, grade: 0, shown: 0, lean: 0 }); S.y = W.hz(me.p.x, me.p.z) + .05; cam.first = true; W.last = null; mode = 'ride'; $('hud').hidden = false; $('map').hidden = true; $('start').classList.add('off'); traffic.forEach(c => { c.m = null; }); drive(.01, true); setPower(S.power || 150); audio(); }
+function startAt(e, s, dir = 1) { leavePhoto(); me.place(e, dir, s); Object.assign(S, { v: 0, dist: 0, climb: 0, t: 0, grade: 0, shown: 0, lean: 0 }); S.y = W.hz(me.p.x, me.p.z) + .05; cam.first = true; W.last = null; mode = 'ride'; $('hud').hidden = false; $('map').hidden = true; $('start').classList.add('off'); traffic.forEach(c => { c.m = null; }); drive(.01, true); setPower(S.power || 150); audio(); }
 $('pIn').oninput = e => setPower(+e.target.value);
 { const b = $('bBrake'); b.onpointerdown = e => { b.setPointerCapture(e.pointerId); brake(true); }; b.onpointerup = b.onpointercancel = () => brake(false); b.oncontextmenu = e => e.preventDefault(); }
 for (const k of 'LSR') tb[k].onclick = () => { me.choose(k); hud(); };
-$('bCam').onclick = () => setView(view + 1); $('bTurn').onclick = () => me.turnBack(); $('mini').onclick = openMap; $('mapX').onclick = () => { $('map').hidden = true; };
+$('bCam').onclick = () => setView(view + 1); $('bTurn').onclick = () => me.turnBack(); $('bReal').onclick = () => { if (mode === 'photo') { const p = PR.pos, n = G.nearest(p.x, p.z, 60, E => E.name === '1. Cadde') || G.nearest(p.x, p.z, 80); if (!n) return; const keep = { v: S.v, dist: S.dist, climb: S.climb, t: S.t }, q = G.at(n.e, 1, n.s), dir = Math.sin(p.h) * q[2] - Math.cos(p.h) * q[3] >= 0 ? 1 : -1; startAt(n.e, dir > 0 ? n.s : G.edges[n.e].len - n.s, dir); Object.assign(S, keep); } else startPhoto(me.p); }; $('mini').onclick = openMap; $('mapX').onclick = () => { $('map').hidden = true; };
 const showSnd = () => $('bSnd').setAttribute('aria-pressed', sound); $('bSnd').onclick = () => { sound = !sound; store.set('sound', sound); showSnd(); audio(); }; showSnd();
 $('mapGo').onclick = () => { if (mv.sel) startAt(mv.sel.e, mv.sel.s); };
 addEventListener('keydown', e => {
-  if (mode !== 'ride' || e.ctrlKey || e.metaKey || e.altKey) return; if (!$('map').hidden) { if (e.key === 'Escape') $('map').hidden = true; return; }
-  const k = e.key.toLowerCase(), f = { arrowleft: () => me.choose('L'), a: () => me.choose('L'), arrowright: () => me.choose('R'), d: () => me.choose('R'), arrowup: () => setPower(S.power + 10), w: () => setPower(S.power + 10), arrowdown: () => setPower(S.power - 10), s: () => setPower(S.power - 10), q: () => me.choose('S'), ' ': () => brake(true), c: () => e.repeat || setView(view + 1), u: () => me.turnBack(), m: () => e.repeat || $('bSnd').click(), h: openMap }[k]; if (f) { e.preventDefault(); f(); }
+  if (mode === 'intro' || e.ctrlKey || e.metaKey || e.altKey) return; if (!$('map').hidden) { if (e.key === 'Escape') $('map').hidden = true; return; }
+  const k = e.key.toLowerCase(); if (mode === 'photo' && 'aqduh'.includes(k) || mode === 'photo' && /arrow(left|right)/.test(k)) return; const f = { arrowleft: () => me.choose('L'), a: () => me.choose('L'), arrowright: () => me.choose('R'), d: () => me.choose('R'), arrowup: () => setPower(S.power + 10), w: () => setPower(S.power + 10), arrowdown: () => setPower(S.power - 10), s: () => setPower(S.power - 10), q: () => me.choose('S'), ' ': () => brake(true), c: () => e.repeat || setView(view + 1), u: () => me.turnBack(), m: () => e.repeat || $('bSnd').click(), h: openMap }[k]; if (f) { e.preventDefault(); f(); }
 });
 addEventListener('keyup', e => { if (e.key === ' ') brake(false); }); addEventListener('blur', () => brake(false)); addEventListener('resize', size); document.addEventListener('visibilitychange', () => { last = 0; if (AC) document.hidden ? AC.suspend() : AC.resume(); });
 
@@ -153,13 +173,14 @@ let last = 0, clock = 0, slow = 0, fast = 0, tick = 0;
 export function step(dt) {
   clock += dt;
   if (mode === 'ride') { if ($('map').hidden) { const d = physics(dt); placeRider(dt, d); drive(dt); placeCamera(dt); W.update(me.p.x, S.y, me.p.z, clock); if (tick++ % 6 === 0) { hud(); drawMini(); } } hum(); }
+  else if (mode === 'photo') { if ($('map').hidden) { photoStep(dt); if (tick++ % 6 === 0) { hud(); drawMini(); } } hum(); }
   else { const a = clock * .035 + 2.2, p = me.p, y = S.y; camera.position.set(p.x + Math.cos(a) * 120, y + 52, p.z + Math.sin(a) * 120); camera.lookAt(p.x, y + 8, p.z); W.update(p.x, y, p.z, clock); }
 }
 let frame = 0;
 export const render = dt => { if (frame++ % 2 === 0 || !lite) renderer.shadowMap.needsUpdate = true; post.render(dt); };
 function loop(t) {
   requestAnimationFrame(loop); const raw = last ? (t - last) / 1000 : .016; last = t; step(Math.min(.06, raw)); if ($('map').hidden) render(raw);
-  if (raw < .5) { slow = raw > .03 ? slow + 1 : Math.max(0, slow - 2); fast = raw < .0175 ? fast + 1 : 0; if (slow > 45 && ratio > .75) { ratio = Math.max(.75, ratio - .2); slow = 0; size(); } }   // telefon zorlanırsa çözünürlüğü düşür
+  if (raw < .5) { slow = raw > .03 ? slow + 1 : Math.max(0, slow - 2); fast = raw < .0175 ? fast + 1 : 0; if (slow > 45 && ratio > .6) { ratio = Math.max(.6, ratio - .2); slow = 0; size(); } }   // telefon zorlanırsa çözünürlüğü düşür
 }
 
 (async () => {
@@ -169,9 +190,9 @@ function loop(t) {
     const st = W.steps(); for (let i = 0; i < st.length; i++) { bar(.62 + .36 * i / st.length, st[i][0] + ' kuruluyor'); const t0 = performance.now(); await nice(st[i][1]); (window.__t ||= []).push(st[i][0] + ' ' + (performance.now() - t0 | 0)); }
     const at = (name, x, z) => { const n = G.nearest(x, z, 900, E => E.name === name); return n && { ...n, name }; }, ll = (lo, la) => [(lo - d.lon0) * d.kx, (d.lat0 - la) * d.ky];
     const spots = [['Çarşı, 1. Cadde', at('1. Cadde', ...ll(29.0235, 41.2062))], ['Hercai Menekşe Sokağı', at('Hercai Menekşe Sokağı', ...ll(29.0213, 41.2097))], ['4. Cadde', at('4. Cadde', ...ll(29.0207, 41.2078))], ['Zekeriyaköy Caddesi', at('Zekeriyaköy Caddesi', ...ll(29.0287, 41.1968))]].filter(s => s[1]);
-    const s0 = spots[0][1]; me = new Mover(G, s0.e, 1, s0.s); S.y = W.hz(me.p.x, me.p.z); rider = new Rider(); scene.add(rider.group); rider.group.position.set(me.p.x, S.y, me.p.z); makeTraffic(); baseMap();
-    spots.forEach(([n, s], i) => { const b = document.createElement('button'); b.textContent = n; if (!i) b.className = 'go'; b.onclick = () => startAt(s.e, s.s); $('spots').append(b); }); const b = document.createElement('button'); b.textContent = 'Haritadan seç'; b.onclick = openMap; $('spots').append(b); $('load').hidden = true; $('spots').hidden = false;
-    window.insula = { G, W, get me() { return me; }, S, step, render, startAt, setView, setPower, camera, renderer, scene, traffic, post };
+    const s0 = spots[0][1]; me = new Mover(G, s0.e, 1, s0.s); S.y = W.hz(me.p.x, me.p.z); rider = new Rider(T.rider); scene.add(rider.group); rider.group.position.set(me.p.x, S.y, me.p.z); makeTraffic(); baseMap();
+    spots.forEach(([n, s], i) => { const b = document.createElement('button'); b.textContent = n; if (!i) b.className = 'go'; b.onclick = () => startAt(s.e, s.s); $('spots').append(b); }); { const b = document.createElement('button'); b.textContent = '1. Cadde, gerçek görüntü'; b.onclick = () => startPhoto(); $('spots').append(b); } const b = document.createElement('button'); b.textContent = 'Haritadan seç'; b.onclick = openMap; $('spots').append(b); { const q = $('qual'); q.textContent = lite ? 'Görüntü: hafif. Yüksek kaliteye geç' : 'Görüntü: yüksek kalite. Hafife geç'; q.hidden = false; q.onclick = () => { store.set('quality', lite ? 'high' : 'lite'); location.reload(); }; } $('load').hidden = true; $('spots').hidden = false;
+    window.insula = { startPhoto, get PR() { return PR; }, get mode() { return mode; }, G, W, get me() { return me; }, S, step, render, startAt, setView, setPower, camera, renderer, scene, traffic, post };
     if (!window.__still) requestAnimationFrame(loop);
   } catch (e) { console.error(e); bar(0, 'Açılamadı: ' + e.message + '. Sayfayı yenile.'); }
 })();
